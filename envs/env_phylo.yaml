@@ -1,0 +1,20 @@
+name: shamonda_phylo
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  # Alignment + trimming (matches conifer_pest_virome/phase3/envs/env_phylo.yaml)
+  - mafft=7.525
+  - trimal=1.5.0
+  # ML inference with ModelFinder, UFB and SH-aLRT
+  - iqtree=2.3.0
+  # Sequence processing, QC, and diagnostic tables
+  - python=3.11
+  - biopython=1.84
+  - pandas=2.2
+  - numpy=1.26
+  - pyyaml=6.0
+  - pytrimal=0.8
+  - matplotlib=3.9
+  - seaborn=0.13

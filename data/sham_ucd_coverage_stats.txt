@@ -1,0 +1,7 @@
+#rname	startpos	endpos	numreads	covbases	coverage	meandepth	meanbaseq	meanmapq
+OZ541464.1	1	6818	71	3962	58.1109	2.08668	31.8	55.1
+OZ541465.1	1	4291	67	3427	79.8648	3.11256	31.6	55.6
+OZ541466.1	1	816	1	185	22.6716	0.226716	32.5	60
+OZ541465.1	length=4291	mean_depth=3.11	max_depth=15	pct_depth>=1=79.86
+OZ541466.1	length=816	mean_depth=0.23	max_depth=1	pct_depth>=1=22.67
+OZ541464.1	length=6818	mean_depth=2.09	max_depth=12	pct_depth>=1=58.11
