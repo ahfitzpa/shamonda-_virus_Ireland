@@ -1,0 +1,271 @@
+# configs/shamonda_phylo.yaml
+# Configuration for Shamonda virus (Orthobunyavirus schmallenbergense, Simbu serogroup)
+# draft consensus processing, ML + NJ phylogenetics, and ggtree publication figures.
+# Follows conventions from ahfitzpa/conifer_pest_virome (Phase 3).
+
+sample:
+  sample_id: "Sham_UCD_Draft"
+  display_name: "Shamonda virus UCD Draft (Ireland)"
+  host: "Bos taurus"
+  country: "Ireland"
+  year: "2026"
+  draft_fasta: "data/sham_ucd_draft_raw.fasta"
+  coverage_stats: "data/sham_ucd_coverage_stats.txt"
+
+# Explicit segment mapping to mapping-reference accessions
+segments:
+  L:
+    draft_id: "Sham_UCD_Draft_L"
+    anchor_accession: "OZ541464.1"
+    protein_name: "RdRp (L polymerase)"
+    short_product: "RdRp"
+    expected_length_nt: 6818
+  M:
+    draft_id: "Sham_UCD_Draft_M"
+    anchor_accession: "OZ541465.1"
+    protein_name: "M polyprotein (Gn-NSm-Gc)"
+    short_product: "GPC"
+    expected_length_nt: 4291
+  S:
+    draft_id: "Sham_UCD_Draft_S_rubbish"
+    anchor_accession: "OZ541466.1"
+    protein_name: "Nucleocapsid (N)"
+    short_product: "N"
+    expected_length_nt: 816
+
+qc_thresholds:
+  # Segments below min_called_pct are flagged LOW_COVERAGE_PLACEMENT_ONLY in QC
+  # tables and excluded from primary concatenated/high-confidence claims, while
+  # still placed in supplemental full-S and targeted-window S trees with warnings.
+  min_called_pct: 35.0
+  min_called_nt: 500
+  min_mean_depth: 1.5
+  s_window_flank_nt: 30
+
+phylogenetics:
+  mafft_strategy: "--auto"
+  # Automated trimming; gap threshold fallback ensures N-masked query sites are retained
+  trimal_strategy: "-automated1"
+  iqtree_model: "MFP"
+  ufb_replicates: 1000
+  alrt_replicates: 1000
+  nj_bootstrap: 1000
+  min_ufb: 70
+  min_alrt: 90
+  outgroup_clade: "Bunyamwera_virus"
+  simbu_outgroup: "Oropouche_virus"
+
+# Matched tripartite (L, M, S) reference panel spanning:
+#  1) 2026 European Shamonda virus outbreak isolates (DE, CH, IT, FR)
+#  2) Historical Shamonda virus isolates (Nigeria 1965 prototype, Japan 2002/2015)
+#  3) Schmallenberg, Sathuperi, and Douglas viruses (O. schmallenbergense complex)
+#  4) Broader Simbu serogroup RefSeqs + Oropouche + Bunyamwera outgroup
+reference_panel:
+  - isolate_key: "SHAV_DE_2026BVD09793"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Europe 2026)"
+    isolate: "2026BVD09793 (Mapping Ref)"
+    country: "Germany"
+    year: "2026"
+    host: "Bos taurus"
+    is_mapping_ref: true
+    accessions: {L: "OZ541464.1", M: "OZ541465.1", S: "OZ541466.1"}
+
+  - isolate_key: "SHAV_DE_2026BVD09774"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Europe 2026)"
+    isolate: "2026BVD09774"
+    country: "Germany"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "OZ541491.1", M: "OZ541492.1", S: "OZ541493.1"}
+
+  - isolate_key: "SHAV_DE_2026BVD09701"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Europe 2026)"
+    isolate: "2026BVD09701"
+    country: "Germany"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "OZ541451.1", M: "OZ541452.1", S: "OZ541453.1"}
+
+  - isolate_key: "SHAV_EU_METAPATH_BC63"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Europe 2026)"
+    isolate: "METAPATH_BC63"
+    country: "Europe"
+    year: "2026"
+    host: "Ruminant"
+    accessions: {L: "OZ516531.1", M: "OZ516532.1", S: "OZ516533.1"}
+
+  - isolate_key: "SHAV_CH_TG261216_18"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Europe 2026)"
+    isolate: "TG_261216_18"
+    country: "Switzerland"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ831157.1", M: "PZ831161.1", S: "PZ831165.1"}
+
+  - isolate_key: "SHAV_CH_TG261216_36"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Europe 2026)"
+    isolate: "TG_261216_36"
+    country: "Switzerland"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ831158.1", M: "PZ831162.1", S: "PZ831166.1"}
+
+  - isolate_key: "SHAV_IT_Bb833238"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Europe 2026)"
+    isolate: "SHAV_ITA2026_Bb_833238"
+    country: "Italy"
+    year: "2026"
+    host: "Bubalus bubalis"
+    accessions: {L: "QB168409.1", M: "QB168410.1", S: "QB168411.1"}
+
+  - isolate_key: "SHAV_FR_IHUMI000001"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Europe 2026)"
+    isolate: "IHUMI_Shav000001"
+    country: "France"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ860852.1", M: "PZ860853.1", S: "PZ860854.1"}
+
+  - isolate_key: "SHAV_NG_IbAn5550"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Historical)"
+    isolate: "Ib-An-5550 (RefSeq)"
+    country: "Nigeria"
+    year: "1965"
+    host: "Bos taurus"
+    accessions: {L: "NC_018463.1", M: "NC_018467.1", S: "NC_018464.1"}
+
+  - isolate_key: "SHAV_JP_KSB6C02"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Historical)"
+    isolate: "KSB-6/C/02"
+    country: "Japan"
+    year: "2002"
+    host: "Culicoides"
+    accessions: {L: "LC741387.1", M: "LC741388.1", S: "LC741389.1"}
+
+  - isolate_key: "SHAV_JP_KSB2P15"
+    virus: "Shamonda virus"
+    clade_group: "Shamonda (Historical)"
+    isolate: "KSB-2/P/15"
+    country: "Japan"
+    year: "2015"
+    host: "Bos taurus"
+    accessions: {L: "LC811397.1", M: "LC811396.1", S: "LC811395.1"}
+
+  - isolate_key: "SBV_DE_BH80_11"
+    virus: "Schmallenberg virus"
+    clade_group: "Schmallenberg virus"
+    isolate: "BH80/11-4"
+    country: "Germany"
+    year: "2011"
+    host: "Bos taurus"
+    accessions: {L: "HE649912.1", M: "HE649913.1", S: "HE649914.1"}
+
+  - isolate_key: "SBV_RefSeq_F6"
+    virus: "Schmallenberg virus"
+    clade_group: "Schmallenberg virus"
+    isolate: "F6 (RefSeq)"
+    country: "Europe"
+    year: "2012"
+    host: "Ovis aries"
+    accessions: {L: "NC_043583.1", M: "NC_043584.1", S: "NC_043582.1"}
+
+  - isolate_key: "SATV_IN_RefSeq"
+    virus: "Sathuperi virus"
+    clade_group: "Sathuperi / Douglas"
+    isolate: "I-11155 (RefSeq)"
+    country: "India"
+    year: "1957"
+    host: "Culex"
+    accessions: {L: "NC_018461.1", M: "NC_018466.1", S: "NC_018462.1"}
+
+  - isolate_key: "DOUV_AU_93_6"
+    virus: "Douglas virus"
+    clade_group: "Sathuperi / Douglas"
+    isolate: "93-6"
+    country: "Australia"
+    year: "1993"
+    host: "Bos taurus"
+    accessions: {L: "HE795090.1", M: "HE795091.1", S: "HE795092.1"}
+
+  - isolate_key: "PEAV_AU_CSIRO110"
+    virus: "Peaton virus"
+    clade_group: "Other Simbu serogroup"
+    isolate: "CSIRO 110 (RefSeq)"
+    country: "Australia"
+    year: "1976"
+    host: "Culicoides"
+    accessions: {L: "NC_043550.1", M: "NC_043551.1", S: "NC_043549.1"}
+
+  - isolate_key: "SANV_NG_An5077"
+    virus: "Sango virus"
+    clade_group: "Other Simbu serogroup"
+    isolate: "Ib-An-5077 (RefSeq)"
+    country: "Nigeria"
+    year: "1965"
+    host: "Bos taurus"
+    accessions: {L: "NC_043556.1", M: "NC_043555.1", S: "NC_043557.1"}
+
+  - isolate_key: "SHUV_ZA_SAE1809"
+    virus: "Shuni virus"
+    clade_group: "Other Simbu serogroup"
+    isolate: "SAE1809 (RefSeq)"
+    country: "South Africa"
+    year: "2009"
+    host: "Equus caballus"
+    accessions: {L: "NC_043699.1", M: "NC_043697.1", S: "NC_043698.1"}
+
+  - isolate_key: "AINOV_JP_38K"
+    virus: "Aino virus"
+    clade_group: "Other Simbu serogroup"
+    isolate: "38K (RefSeq)"
+    country: "Japan"
+    year: "1964"
+    host: "Culex"
+    accessions: {L: "NC_018465.1", M: "NC_018459.1", S: "NC_018460.1"}
+
+  - isolate_key: "AKAV_JP_OBE1"
+    virus: "Akabane virus"
+    clade_group: "Other Simbu serogroup"
+    isolate: "OBE-1 (RefSeq)"
+    country: "Japan"
+    year: "1974"
+    host: "Bos taurus"
+    accessions: {L: "NC_009894.1", M: "NC_009895.1", S: "NC_009896.1"}
+
+  - isolate_key: "SIMV_ZA_SAAr53"
+    virus: "Simbu virus"
+    clade_group: "Other Simbu serogroup"
+    isolate: "SA Ar 53 (RefSeq)"
+    country: "South Africa"
+    year: "1955"
+    host: "Aedes"
+    accessions: {L: "NC_018476.1", M: "NC_018478.1", S: "NC_018477.1"}
+
+  - isolate_key: "OROV_TT_TRVL9760"
+    virus: "Oropouche virus"
+    clade_group: "Simbu basal / Outgroup"
+    isolate: "TRVL9760 (RefSeq)"
+    country: "Trinidad"
+    year: "1955"
+    host: "Homo sapiens"
+    accessions: {L: "NC_005776.1", M: "NC_005775.1", S: "NC_005777.1"}
+
+  - isolate_key: "BUNV_UG_RefSeq"
+    virus: "Bunyamwera virus"
+    clade_group: "Simbu basal / Outgroup"
+    isolate: "Prototype (RefSeq)"
+    country: "Uganda"
+    year: "1943"
+    host: "Aedes"
+    is_outgroup: true
+    accessions: {L: "NC_001925.1", M: "NC_001926.1", S: "NC_001927.1"}
