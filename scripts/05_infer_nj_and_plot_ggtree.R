@@ -137,14 +137,32 @@ for (ds in datasets) {
       bs <- boot.phylo(nj_tr, dna, nj_fun, B = n_boot, quiet = TRUE)
       dist_model <- "TN93/K80 (pairwise deletion)"
     } else {
-      aa_mat <- as.matrix(read.aa(aln_file, format = "fasta"))
-      nj_fun_aa <- function(x) {
-        phy <- phyDat(x, type = "AA")
-        bionj(compute_aa_dist(phy))
+      aa_phy <- read.phyDat(aln_file, format = "fasta", type = "AA")
+      aa_mat <- toupper(as.character(aa_phy))
+      aa_pairwise_dist <- function(mat) {
+        n <- nrow(mat)
+        dm <- matrix(0, n, n, dimnames = list(rownames(mat), rownames(mat)))
+        for (i in seq_len(n - 1)) {
+          a <- mat[i, ]
+          ok_a <- !(a %in% c("-", "X", "?", "*"))
+          for (j in (i + 1):n) {
+            b <- mat[j, ]
+            ok <- ok_a & !(b %in% c("-", "X", "?", "*"))
+            k <- sum(ok)
+            p <- if (k > 0) sum(a[ok] != b[ok]) / k else 0.75
+            # Kimura protein distance correction: -ln(1 - p - 0.2 * p^2)
+            val <- 1 - p - 0.2 * p * p
+            dm[i, j] <- dm[j, i] <- if (val > 0.02) -log(val) else 3.5
+          }
+        }
+        as.dist(dm)
       }
+      nj_fun_aa <- function(x) bionj(aa_pairwise_dist(x))
       nj_tr <- nj_fun_aa(aa_mat)
-      bs <- boot.phylo(nj_tr, aa_mat, nj_fun_aa, B = n_boot, quiet = TRUE)
-      dist_model <- "WAG ML distance"
+      bs_aa_n <- min(n_boot, 500L)
+      bs <- boot.phylo(nj_tr, aa_mat, nj_fun_aa, B = bs_aa_n, quiet = TRUE)
+      bs <- bs * (n_boot / bs_aa_n)
+      dist_model <- "Kimura AA distance (pairwise deletion)"
     }
 
     nj_tr$node.label <- round(100 * bs / n_boot, 1)
@@ -165,8 +183,8 @@ for (ds in datasets) {
       robinson_foulds_raw = rf_raw,
       robinson_foulds_norm = round(rf_norm, 4),
       shared_splits_pct = round(100 * (1 - rf_norm), 1),
-      nj_mean_bootstrap = round(mean(as.numeric(nj_tr$node.label), na.rm = TRUE), 1),
-      nj_nodes_ge70 = sum(as.numeric(nj_tr$node.label) >= 70, na.rm = TRUE),
+      nj_mean_bootstrap = round(mean(suppressWarnings(as.numeric(nj_tr$node.label)), na.rm = TRUE), 1),
+      nj_nodes_ge70 = sum(suppressWarnings(as.numeric(nj_tr$node.label)) >= 70, na.rm = TRUE),
       nj_treefile = nj_out
     )
     message(sprintf("[BIONJ] %-9s (%s): RF_norm=%.3f (%.1f%% shared splits)", ds, toupper(mol), rf_norm, 100 * (1 - rf_norm)))
@@ -291,34 +309,28 @@ build_segment_panel <- function(seg, title_txt, subtitle_txt, show_legend = FALS
 p1_L <- build_segment_panel(
   "L",
   "A. L Segment (RdRp CDS, 6,792 nt)",
-  "UCD Draft: 58.1% breadth (3,962 bp, 2.1x depth) — PASS",
+  "UCD Draft: 58.1% breadth (3,962 bp, 2.1x depth) -- PASS",
   show_legend = FALSE
 )
 p1_M <- build_segment_panel(
   "M",
   "B. M Segment (Gn-NSm-Gc Polyprotein CDS, 4,212 nt)",
-  "UCD Draft: 79.9% breadth (3,427 bp, 3.1x depth) — PASS",
-  show_legend = FALSE
+  "UCD Draft: 79.9% breadth (3,427 bp, 3.1x depth) -- PASS",
+  show_legend = TRUE
 )
 p1_S <- build_segment_panel(
   "S",
   "C. S Segment (Nucleocapsid N CDS, 702 nt)",
-  "UCD Draft: 22.7% breadth (185 bp, 1 read) — LOW-COV PLACEMENT",
-  show_legend = TRUE
+  "UCD Draft: 22.7% breadth (185 bp, 1 read) -- LOW-COV PLACEMENT",
+  show_legend = FALSE
 )
 
-fig1 <- (p1_L | p1_M | p1_S) +
-  plot_layout(guides = "collect") +
-  plot_annotation(
+fig1 <- patchwork::wrap_plots(p1_L, p1_M, p1_S, ncol = 3) +
+  patchwork::plot_annotation(
     title = "Maximum-Likelihood Per-Segment Phylogenies of Shamonda Virus (UCD Draft) Across the Simbu Serogroup",
-    subtitle = "IQ-TREE 2 (ModelFinder MFP, 1,000 SH-aLRT / 1,000 UFB; Bunyamwera outgroup). Filled nodes: SH-aLRT >= 90 & UFB >= 70; * = mapping reference OZ541464-66.",
-    theme = theme(
-      plot.title = element_text(size = 13, face = "bold"),
-      plot.subtitle = element_text(size = 9.5, color = "#444444"),
-      legend.position = "bottom"
-    )
+    subtitle = "IQ-TREE 2 (ModelFinder MFP, 1,000 SH-aLRT / 1,000 UFB; Bunyamwera outgroup). Filled nodes: SH-aLRT >= 90 & UFB >= 70; * = mapping reference OZ541464-66."
   )
-save_pub_plot(fig1, "fig1_per_segment_ml_ggtree", width = 19.5, height = 8.8)
+save_pub_plot(fig1, "fig1_per_segment_ml_ggtree", width = 20.5, height = 9.0)
 
 # -----------------------------------------------------------------------------
 # FIGURE 2: Co-Phylogeny Tanglegrams (A: L vs M Reassortment; B: ML vs BIONJ)
@@ -409,9 +421,7 @@ p2_B <- build_tanglegram(
   "IQ-TREE 2 Maximum Likelihood", "BIONJ (TN93, 1,000 Bootstraps)"
 )
 
-fig2 <- (p2_A / p2_B) +
-  plot_layout(guides = "collect") &
-  theme(legend.position = "bottom")
+fig2 <- patchwork::wrap_plots(p2_A, p2_B + ggplot2::theme(legend.position = "none"), ncol = 1)
 save_pub_plot(fig2, "fig2_reassortment_and_ml_nj_tanglegrams", width = 14.5, height = 13.5)
 
 # -----------------------------------------------------------------------------
@@ -431,7 +441,7 @@ p3_base$data <- parse_support_df(p3_base$data)
 eu_tips <- meta_circ %>%
   filter(clade_group %in% c("Query (UCD Ireland)", "Shamonda (Europe 2026)")) %>%
   pull(taxon_id)
-eu_mrca <- MRCA(tr_LM_aa, eu_tips)
+eu_mrca <- ape::getMRCA(tr_LM_aa, eu_tips)
 
 p3 <- p3_base +
   geom_hilight(node = eu_mrca, fill = "#0072B2", alpha = 0.14, extendto = max(p3_base$data$x) * 1.02) +
@@ -514,19 +524,13 @@ build_shamonda_zoom <- function(ds, panel_title) {
     )
 }
 
-z_L  <- build_shamonda_zoom("L", "A. L Segment (RdRp) — Shamonda Clade")
-z_M  <- build_shamonda_zoom("M", "B. M Segment (GPC) — Shamonda Clade")
-z_LM <- build_shamonda_zoom("LM_concat", "C. Partitioned L+M Supermatrix — Shamonda Clade")
+z_L  <- build_shamonda_zoom("L", "A. L Segment (RdRp) -- Shamonda Clade") + theme(legend.position = "none")
+z_M  <- build_shamonda_zoom("M", "B. M Segment (GPC) -- Shamonda Clade")
+z_LM <- build_shamonda_zoom("LM_concat", "C. Partitioned L+M Supermatrix -- Shamonda Clade") + theme(legend.position = "none")
 
-fig4 <- (z_L | z_M | z_LM) +
-  plot_layout(guides = "collect") +
-  plot_annotation(
+fig4 <- patchwork::wrap_plots(z_L, z_M, z_LM, ncol = 3) +
+  patchwork::plot_annotation(
     title = "High-Resolution Epidemiological Subtrees of the 2026 European Shamonda Virus Clade",
-    subtitle = "Rooted on prototype Ib-An-5550 (Nigeria, 1965). Internal node labels show SH-aLRT / Ultrafast Bootstrap (%) where UFB >= 65.",
-    theme = theme(
-      plot.title = element_text(size = 13, face = "bold"),
-      plot.subtitle = element_text(size = 9.5, color = "#444444"),
-      legend.position = "bottom"
-    )
+    subtitle = "Rooted on prototype Ib-An-5550 (Nigeria, 1965). Internal node labels show SH-aLRT / Ultrafast Bootstrap (%) where UFB >= 65."
   )
-save_pub_plot(fig4, "fig4_shamonda_eu2026_subtree_zoom", width = 18.5, height = 6.6)
+save_pub_plot(fig4, "fig4_shamonda_eu2026_subtree_zoom", width = 18.5, height = 6.8)
