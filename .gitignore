@@ -4,11 +4,9 @@ tmp/
 logs/
 benchmarks/
 
-# Generated outputs & cached GenBank records (rebuilt by workflow on Sonic)
+# Cached GenBank records and intermediate results (rebuilt by workflow on Sonic)
 references/ncbi/
 results/
-figures/
-report_*.html
 
 # Python / R caches
 __pycache__/
