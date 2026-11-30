@@ -42,7 +42,8 @@ outgroup_tip <- "BUNV_UG_RefSeq"
 # Consistent publication colour palettes (colourblind-safe Okabe-Ito inspired)
 CLADE_COLOURS <- c(
   "Query (UCD Ireland)"    = "#D55E00",
-  "Shamonda (Europe 2026)" = "#0072B2",
+  "SHAV-EU2 (Europe 2026)" = "#0072B2",
+  "SHAV-EU1 (Europe 2026)" = "#5E3C99",
   "Shamonda (Historical)"  = "#56B4E9",
   "Schmallenberg virus"    = "#CC79A7",
   "Sathuperi / Douglas"    = "#009E73",
@@ -225,10 +226,12 @@ load_seg_meta <- function(seg) {
   }
   meta %>%
     mutate(
+      virus_abbr = ifelse(virus == "Shamonda virus", "SHAV", gsub(" virus", "", virus)),
+      iso_clean = gsub(" \\(RefSeq\\)| \\(Mapping Ref\\)", "", isolate),
       short_tip = case_when(
         status_group == "Query" ~ sprintf("Sham_UCD_Draft (%s, %s) [%.0f%% cov]", country, year, called_pct),
-        status_group == "Mapping_Ref" ~ sprintf("%s | %s (%s, %s)*", virus, gsub(" \\(Mapping Ref\\)", "", isolate), country, year),
-        TRUE ~ sprintf("%s | %s (%s, %s)", virus, gsub(" \\(RefSeq\\)", "", isolate), country, year)
+        status_group == "Mapping_Ref" ~ sprintf("%s | %s (%s, %s)*", virus_abbr, iso_clean, country, year),
+        TRUE ~ sprintf("%s | %s (%s, %s)", virus_abbr, iso_clean, country, year)
       )
     )
 }
@@ -240,7 +243,7 @@ build_segment_panel <- function(seg, title_txt, subtitle_txt, show_legend = FALS
   tr <- safe_root(read.tree(file.path(phylo_dir, seg, "ml_tree.nt.newick")))
   meta <- load_seg_meta(seg)
 
-  p <- ggtree(tr, size = 0.52, color = "#2F2D2A") %<+% meta
+  p <- ggtree(tr, size = 0.45, color = "#2F2D2A") %<+% meta
   p$data <- parse_support_df(p$data)
   max_x <- max(p$data$x, na.rm = TRUE)
 
@@ -248,16 +251,16 @@ build_segment_panel <- function(seg, title_txt, subtitle_txt, show_legend = FALS
     # Internal node support circles (conifer_pest_virome criterion: SH-aLRT>=90 & UFB>=70)
     geom_point(
       data = subset(p$data, support_tier == "Strong (SH-aLRT>=90 & UFB>=70)"),
-      aes(x = x, y = y), shape = 21, size = 2.0, fill = "#1B1B1B", color = "white", stroke = 0.25
+      aes(x = x, y = y), shape = 21, size = 1.75, fill = "#1B1B1B", color = "white", stroke = 0.22
     ) +
     geom_point(
       data = subset(p$data, support_tier == "Moderate (UFB>=70 or SH-aLRT>=80)"),
-      aes(x = x, y = y), shape = 21, size = 1.7, fill = "white", color = "#555555", stroke = 0.45
+      aes(x = x, y = y), shape = 21, size = 1.5, fill = "white", color = "#555555", stroke = 0.40
     ) +
     # Tip symbols coloured by clade; query highlighted as diamond
     geom_tippoint(
       aes(fill = clade_group, shape = status_group == "Query"),
-      size = 2.5, color = "#1B1B1B", stroke = 0.35
+      size = 2.15, color = "#1B1B1B", stroke = 0.30
     ) +
     scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 23), guide = "none") +
     scale_fill_manual(values = CLADE_COLOURS, name = "Lineage / Clade") +
@@ -265,33 +268,33 @@ build_segment_panel <- function(seg, title_txt, subtitle_txt, show_legend = FALS
     geom_tiplab(
       aes(label = short_tip, fontface = ifelse(status_group == "Query", "bold", "plain"),
           color = ifelse(status_group == "Query", "query", "ref")),
-      size = 2.65, offset = max_x * 0.025, align = TRUE, linesize = 0.22, linetype = "dotted"
+      size = 2.25, offset = max_x * 0.025, align = TRUE, linesize = 0.20, linetype = "dotted"
     ) +
     scale_color_manual(values = c("query" = "#B83300", "ref" = "#222222"), guide = "none") +
     ggnewscale::new_scale_fill() +
     # Aligned metadata tiles: Host & NT % Identity to UCD Draft
     geom_tile(
       data = subset(p$data, isTip),
-      aes(x = max_x * 1.98, y = y, fill = host_group),
-      width = max_x * 0.075, height = 0.82, color = "white", linewidth = 0.25
+      aes(x = max_x * 2.02, y = y, fill = host_group),
+      width = max_x * 0.075, height = 0.80, color = "white", linewidth = 0.20
     ) +
     scale_fill_manual(values = HOST_COLOURS, name = "Host Group") +
     ggnewscale::new_scale_fill() +
     geom_tile(
       data = subset(p$data, isTip),
-      aes(x = max_x * 2.08, y = y, fill = nt_identity_pct),
-      width = max_x * 0.075, height = 0.82, color = "white", linewidth = 0.25
+      aes(x = max_x * 2.12, y = y, fill = nt_identity_pct),
+      width = max_x * 0.075, height = 0.80, color = "white", linewidth = 0.20
     ) +
     geom_text(
       data = subset(p$data, isTip & !is.na(nt_identity_pct)),
-      aes(x = max_x * 2.08, y = y, label = sprintf("%.0f", nt_identity_pct)),
-      size = 2.0, color = ifelse(subset(p$data, isTip & !is.na(nt_identity_pct))$nt_identity_pct >= 82, "white", "#1B1B1B")
+      aes(x = max_x * 2.12, y = y, label = sprintf("%.0f", nt_identity_pct)),
+      size = 1.80, color = ifelse(subset(p$data, isTip & !is.na(nt_identity_pct))$nt_identity_pct >= 82, "white", "#1B1B1B")
     ) +
     scale_fill_viridis_c(option = "mako", direction = -1, limits = c(45, 100), name = "NT % ID\nto UCD") +
-    annotate("text", x = max_x * 1.98, y = Ntip(tr) + 0.9, label = "Host", size = 2.5, fontface = "bold", color = "#333333") +
-    annotate("text", x = max_x * 2.08, y = Ntip(tr) + 0.9, label = "%ID", size = 2.5, fontface = "bold", color = "#333333") +
-    geom_treescale(x = max_x * 0.03, y = 1.2, width = 0.1, fontsize = 2.5, linesize = 0.5) +
-    coord_cartesian(xlim = c(0, max_x * 2.18), ylim = c(0.4, Ntip(tr) + 1.3), clip = "off") +
+    annotate("text", x = max_x * 2.02, y = Ntip(tr) + 1.1, label = "Host", size = 2.4, fontface = "bold", color = "#333333") +
+    annotate("text", x = max_x * 2.12, y = Ntip(tr) + 1.1, label = "%ID", size = 2.4, fontface = "bold", color = "#333333") +
+    geom_treescale(x = max_x * 0.03, y = 1.4, width = 0.1, fontsize = 2.4, linesize = 0.5) +
+    coord_cartesian(xlim = c(0, max_x * 2.24), ylim = c(0.4, Ntip(tr) + 1.6), clip = "off") +
     labs(title = title_txt, subtitle = subtitle_txt) +
     theme_tree() +
     theme(
@@ -309,41 +312,41 @@ build_segment_panel <- function(seg, title_txt, subtitle_txt, show_legend = FALS
 p1_L <- build_segment_panel(
   "L",
   "A. L Segment (RdRp CDS, 6,792 nt)",
-  "UCD Draft: 58.1% breadth (3,962 bp, 2.1x depth) -- PASS",
+  "UCD Draft: 58.1% breadth (3,962 bp, 2.1x depth); PASS",
   show_legend = FALSE
 )
 p1_M <- build_segment_panel(
   "M",
   "B. M Segment (Gn-NSm-Gc Polyprotein CDS, 4,212 nt)",
-  "UCD Draft: 79.9% breadth (3,427 bp, 3.1x depth) -- PASS",
+  "UCD Draft: 79.9% breadth (3,427 bp, 3.1x depth); PASS",
   show_legend = TRUE
 )
 p1_S <- build_segment_panel(
   "S",
   "C. S Segment (Nucleocapsid N CDS, 702 nt)",
-  "UCD Draft: 22.7% breadth (185 bp, 1 read) -- LOW-COV PLACEMENT",
+  "UCD Draft: 22.7% breadth (185 bp, 1 read); LOW-COV PLACEMENT",
   show_legend = FALSE
 )
 
 fig1 <- patchwork::wrap_plots(p1_L, p1_M, p1_S, ncol = 3) +
   patchwork::plot_annotation(
-    title = "Maximum-Likelihood Per-Segment Phylogenies of Shamonda Virus (UCD Draft) Across the Simbu Serogroup",
-    subtitle = "IQ-TREE 2 (ModelFinder MFP, 1,000 SH-aLRT / 1,000 UFB; Bunyamwera outgroup). Filled nodes: SH-aLRT >= 90 & UFB >= 70; * = mapping reference OZ541464-66."
+    title = "Maximum-Likelihood Per-Segment Phylogenies of Shamonda Virus (UCD Draft) Across the Simbu Serogroup (2026 Update)",
+    subtitle = "IQ-TREE 2 (ModelFinder MFP, 1,000 SH-aLRT / 1,000 UFB; Bunyamwera outgroup; n = 44 isolates). Filled nodes: SH-aLRT >= 90 & UFB >= 70; * = mapping reference OZ541464-66."
   )
-save_pub_plot(fig1, "fig1_per_segment_ml_ggtree", width = 20.5, height = 9.0)
+save_pub_plot(fig1, "fig1_per_segment_ml_ggtree", width = 23.0, height = 13.8)
 
 # -----------------------------------------------------------------------------
 # FIGURE 2: Co-Phylogeny Tanglegrams (A: L vs M Reassortment; B: ML vs BIONJ)
 # -----------------------------------------------------------------------------
 build_tanglegram <- function(tr_left, tr_right, meta_df, title_txt, subtitle_txt, left_hdr, right_hdr) {
-  p_l <- ggtree(tr_left, size = 0.55, color = "#333333") %<+% meta_df
-  p_r <- ggtree(tr_right, size = 0.55, color = "#333333") %<+% meta_df
+  p_l <- ggtree(tr_left, size = 0.48, color = "#333333") %<+% meta_df
+  p_r <- ggtree(tr_right, size = 0.48, color = "#333333") %<+% meta_df
 
   d1 <- p_l$data
   d2 <- p_r$data
   max1 <- max(d1$x, na.rm = TRUE)
   max2 <- max(d2$x, na.rm = TRUE)
-  gap_w <- max1 * 1.45
+  gap_w <- max1 * 2.05
   # Mirror right tree horizontally
   d2$x <- max1 + gap_w + (max2 - d2$x) * (max1 / max2)
 
@@ -352,41 +355,43 @@ build_tanglegram <- function(tr_left, tr_right, meta_df, title_txt, subtitle_txt
   links <- inner_join(tips1, tips2, by = "label") %>%
     mutate(
       is_highlight = status_group == "Query" | clade_group == "Schmallenberg virus",
+      iso_short = gsub(" \\(RefSeq\\)| \\(Mapping Ref\\)| \\[UNVERIFIED\\]", "", isolate),
+      virus_short = ifelse(virus == "Shamonda virus", "SHAV", gsub(" virus", "", virus)),
       short_lbl = ifelse(status_group == "Query", "Sham_UCD_Draft (IE, 2026)",
-                         sprintf("%s (%s, %s)", gsub(" virus", "", virus), country, year))
+                         sprintf("%s | %s (%s, %s)", virus_short, iso_short, country, year))
     )
 
   ggplot() +
-    geom_tree(data = d1, aes(x = x, y = y), linewidth = 0.55, color = "#2F2D2A") +
-    geom_tree(data = d2, aes(x = x, y = y), linewidth = 0.55, color = "#2F2D2A") +
+    geom_tree(data = d1, aes(x = x, y = y), linewidth = 0.48, color = "#2F2D2A") +
+    geom_tree(data = d2, aes(x = x, y = y), linewidth = 0.48, color = "#2F2D2A") +
     # Connecting co-phylogeny ribbons between matched isolates
     geom_segment(
       data = links,
-      aes(x = x1 + max1 * 0.36, xend = x2 - max1 * 0.36, y = y1, yend = y2,
+      aes(x = x1 + max1 * 0.62, xend = x2 - max1 * 0.62, y = y1, yend = y2,
           color = clade_group, linewidth = is_highlight, alpha = is_highlight)
     ) +
-    scale_linewidth_manual(values = c("FALSE" = 0.55, "TRUE" = 1.25), guide = "none") +
-    scale_alpha_manual(values = c("FALSE" = 0.55, "TRUE" = 0.98), guide = "none") +
+    scale_linewidth_manual(values = c("FALSE" = 0.50, "TRUE" = 1.25), guide = "none") +
+    scale_alpha_manual(values = c("FALSE" = 0.52, "TRUE" = 0.98), guide = "none") +
     scale_color_manual(values = CLADE_COLOURS, name = "Lineage / Clade") +
-    geom_point(data = links, aes(x = x1, y = y1, fill = clade_group, shape = status_group == "Query"), size = 2.4, color = "#1B1B1B") +
-    geom_point(data = links, aes(x = x2, y = y2, fill = clade_group, shape = status_group == "Query"), size = 2.4, color = "#1B1B1B") +
+    geom_point(data = links, aes(x = x1, y = y1, fill = clade_group, shape = status_group == "Query"), size = 2.0, color = "#1B1B1B") +
+    geom_point(data = links, aes(x = x2, y = y2, fill = clade_group, shape = status_group == "Query"), size = 2.0, color = "#1B1B1B") +
     scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 23), guide = "none") +
     scale_fill_manual(values = CLADE_COLOURS, guide = "none") +
     geom_text(
       data = links,
-      aes(x = x1 + max1 * 0.02, y = y1, label = short_lbl,
+      aes(x = x1 + max1 * 0.025, y = y1, label = short_lbl,
           fontface = ifelse(status_group == "Query", "bold", "plain")),
-      hjust = 0, size = 2.45, color = ifelse(links$status_group == "Query", "#B83300", "#222222")
+      hjust = 0, size = 2.05, color = ifelse(links$status_group == "Query", "#B83300", "#222222")
     ) +
     geom_text(
       data = links,
-      aes(x = x2 - max1 * 0.02, y = y2, label = short_lbl,
+      aes(x = x2 - max1 * 0.025, y = y2, label = short_lbl,
           fontface = ifelse(status_group == "Query", "bold", "plain")),
-      hjust = 1, size = 2.45, color = ifelse(links$status_group == "Query", "#B83300", "#222222")
+      hjust = 1, size = 2.05, color = ifelse(links$status_group == "Query", "#B83300", "#222222")
     ) +
-    annotate("text", x = max1 * 0.45, y = max(d1$y) + 1.1, label = left_hdr, fontface = "bold", size = 3.3) +
-    annotate("text", x = max1 + gap_w + max1 * 0.55, y = max(d1$y) + 1.1, label = right_hdr, fontface = "bold", size = 3.3) +
-    coord_cartesian(xlim = c(-max1 * 0.03, max1 * 2 + gap_w + max1 * 0.03), ylim = c(0.4, max(d1$y) + 1.6), clip = "off") +
+    annotate("text", x = max1 * 0.45, y = max(d1$y) + 1.4, label = left_hdr, fontface = "bold", size = 3.2) +
+    annotate("text", x = max1 + gap_w + max1 * 0.55, y = max(d1$y) + 1.4, label = right_hdr, fontface = "bold", size = 3.2) +
+    coord_cartesian(xlim = c(-max1 * 0.03, max1 * 2 + gap_w + max1 * 0.03), ylim = c(0.4, max(d1$y) + 2.0), clip = "off") +
     labs(title = title_txt, subtitle = subtitle_txt) +
     theme_void() +
     theme(
@@ -410,19 +415,19 @@ rf_lm_row <- concordance_df %>% filter(dataset == "LM_concat", moltype == "nt")
 p2_A <- build_tanglegram(
   tr_L_ml, tr_M_ml, meta_iso,
   "A. Segment Reassortment Assessment: L Segment (RdRp) vs M Segment (GPC) ML Co-Phylogeny",
-  "Schmallenberg virus (magenta) switches clades between L (Shamonda-like) and M (Sathuperi-like), whereas Sham_UCD_Draft (orange) remains non-reassorted within Shamonda across both.",
+  "Schmallenberg virus (magenta) switches clades between L (Shamonda-like) and M (Sathuperi-like), whereas Sham_UCD_Draft (orange) remains non-reassorted within SHAV-EU2 across both segments.",
   "L Segment (RdRp, ML)", "M Segment (GPC, ML)"
 )
 
 p2_B <- build_tanglegram(
   tr_LM_ml, tr_LM_nj, meta_iso,
   "B. Inference Concordance: Partitioned IQ-TREE 2 (ML) vs 1,000-Bootstrap BIONJ (Distance)",
-  sprintf("Concatenated L+M CDS supermatrix: normalized Robinson-Foulds = %.3f (%.1f%% shared bipartitions).", rf_lm_row$robinson_foulds_norm[1], rf_lm_row$shared_splits_pct[1]),
+  sprintf("Concatenated L+M CDS supermatrix (n = %d isolates): normalised Robinson-Foulds = %.3f (%.1f%% shared bipartitions).", Ntip(tr_LM_ml), rf_lm_row$robinson_foulds_norm[1], rf_lm_row$shared_splits_pct[1]),
   "IQ-TREE 2 Maximum Likelihood", "BIONJ (TN93, 1,000 Bootstraps)"
 )
 
 fig2 <- patchwork::wrap_plots(p2_A, p2_B + ggplot2::theme(legend.position = "none"), ncol = 1)
-save_pub_plot(fig2, "fig2_reassortment_and_ml_nj_tanglegrams", width = 14.5, height = 13.5)
+save_pub_plot(fig2, "fig2_reassortment_and_ml_nj_tanglegrams", width = 16.5, height = 20.5)
 
 # -----------------------------------------------------------------------------
 # FIGURE 3: Circular Fan Phylogeny (Partitioned L+M Protein Supermatrix)
@@ -431,47 +436,58 @@ tr_LM_aa <- safe_root(read.tree(file.path(phylo_dir, "LM_concat", "ml_tree.aa.ne
 meta_circ <- load_seg_meta("L") %>%
   mutate(
     circ_lbl = ifelse(status_group == "Query", "Sham_UCD_Draft (IE 2026)",
-                      sprintf("%s | %s (%s)", gsub(" virus", "", virus), gsub(" \\(RefSeq\\)| \\(Mapping Ref\\)", "", isolate), country))
+                      sprintf("%s | %s (%s)", ifelse(virus == "Shamonda virus", "SHAV", gsub(" virus", "", virus)),
+                              gsub(" \\(RefSeq\\)| \\(Mapping Ref\\)| \\[UNVERIFIED\\]", "", isolate), country))
   )
 
-p3_base <- ggtree(tr_LM_aa, layout = "fan", open.angle = 28, size = 0.6, color = "#2F2D2A") %<+% meta_circ
+p3_base <- ggtree(tr_LM_aa, layout = "fan", open.angle = 26, size = 0.55, color = "#2F2D2A") %<+% meta_circ
 p3_base$data <- parse_support_df(p3_base$data)
 
-# Find MRCA of European 2026 Shamonda + UCD Draft for clade highlight
-eu_tips <- meta_circ %>%
-  filter(clade_group %in% c("Query (UCD Ireland)", "Shamonda (Europe 2026)")) %>%
+# Find MRCAs of 2026 SHAV-EU2 (+ UCD Draft) and SHAV-EU1 for dual clade highlights
+eu2_tips <- meta_circ %>%
+  filter(clade_group %in% c("Query (UCD Ireland)", "SHAV-EU2 (Europe 2026)")) %>%
   pull(taxon_id)
-eu_mrca <- ape::getMRCA(tr_LM_aa, eu_tips)
+eu1_tips <- meta_circ %>%
+  filter(clade_group == "SHAV-EU1 (Europe 2026)") %>%
+  pull(taxon_id)
+eu2_mrca <- if (length(eu2_tips) >= 2) ape::getMRCA(tr_LM_aa, eu2_tips) else NULL
+eu1_mrca <- if (length(eu1_tips) >= 2) ape::getMRCA(tr_LM_aa, eu1_tips) else NULL
 
-p3 <- p3_base +
-  geom_hilight(node = eu_mrca, fill = "#0072B2", alpha = 0.14, extendto = max(p3_base$data$x) * 1.02) +
+p3 <- p3_base
+if (!is.null(eu2_mrca) && !is.na(eu2_mrca)) {
+  p3 <- p3 + geom_hilight(node = eu2_mrca, fill = "#0072B2", alpha = 0.14, extendto = max(p3_base$data$x) * 1.03)
+}
+if (!is.null(eu1_mrca) && !is.na(eu1_mrca)) {
+  p3 <- p3 + geom_hilight(node = eu1_mrca, fill = "#5E3C99", alpha = 0.14, extendto = max(p3_base$data$x) * 1.03)
+}
+p3 <- p3 +
   geom_point(
     data = subset(p3_base$data, support_tier == "Strong (SH-aLRT>=90 & UFB>=70)"),
-    aes(x = x, y = y), shape = 21, size = 2.0, fill = "#1B1B1B", color = "white", stroke = 0.25
+    aes(x = x, y = y), shape = 21, size = 1.85, fill = "#1B1B1B", color = "white", stroke = 0.22
   ) +
   geom_tippoint(
     aes(fill = clade_group, shape = status_group == "Query"),
-    size = 2.9, color = "#1B1B1B", stroke = 0.35
+    size = 2.45, color = "#1B1B1B", stroke = 0.30
   ) +
   scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 23), guide = "none") +
   scale_fill_manual(values = CLADE_COLOURS, name = "Lineage / Clade") +
   geom_tiplab(
     aes(label = circ_lbl, fontface = ifelse(status_group == "Query", "bold", "plain"),
         color = ifelse(status_group == "Query", "query", "ref")),
-    size = 2.95, offset = max(p3_base$data$x) * 0.04
+    size = 2.45, offset = max(p3_base$data$x) * 0.04
   ) +
   scale_color_manual(values = c("query" = "#B83300", "ref" = "#222222"), guide = "none") +
   labs(
     title = "Circular Amino-Acid Phylogeny of Orthobunyavirus (Simbu Serogroup): Partitioned RdRp + GPC Supermatrix",
-    subtitle = "IQ-TREE 2 edge-linked partition model on concatenated L (RdRp) + M (Gn-NSm-Gc) proteins. Shaded sector highlights the 2026 European Shamonda clade."
+    subtitle = "IQ-TREE 2 edge-linked partition model on concatenated L (RdRp) + M (Gn-NSm-Gc) proteins (n = 44 isolates). Shaded sectors highlight the 2026 European SHAV-EU2 (blue) and SHAV-EU1 (purple) clades."
   ) +
   theme(
-    plot.title = element_text(size = 12, face = "bold", hjust = 0.5),
-    plot.subtitle = element_text(size = 9, color = "#4A4A4A", hjust = 0.5),
+    plot.title = element_text(size = 11.8, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(size = 8.8, color = "#4A4A4A", hjust = 0.5),
     legend.position = "right",
     plot.margin = margin(12, 16, 12, 16)
   )
-save_pub_plot(p3, "fig3_circular_simbu_clade_ggtree", width = 12.0, height = 10.2)
+save_pub_plot(p3, "fig3_circular_simbu_clade_ggtree", width = 14.2, height = 12.2)
 
 # -----------------------------------------------------------------------------
 # FIGURE 4: High-Resolution Outbreak Subtree Zoom (Shamonda Clade: L, M, L+M)
@@ -481,7 +497,7 @@ build_shamonda_zoom <- function(ds, panel_title) {
   meta <- load_seg_meta(if (ds == "LM_concat") "L" else ds)
 
   keep_tips <- meta %>%
-    filter(clade_group %in% c("Query (UCD Ireland)", "Shamonda (Europe 2026)", "Shamonda (Historical)")) %>%
+    filter(clade_group %in% c("Query (UCD Ireland)", "SHAV-EU2 (Europe 2026)", "SHAV-EU1 (Europe 2026)", "Shamonda (Historical)")) %>%
     pull(taxon_id)
   tr_sub <- keep.tip(tr_full, keep_tips)
   # Root Shamonda subtree on historical Nigeria 1965 prototype (SHAV_NG_IbAn5550)
@@ -490,19 +506,19 @@ build_shamonda_zoom <- function(ds, panel_title) {
   }
   tr_sub <- ladderize(tr_sub, right = FALSE)
 
-  p <- ggtree(tr_sub, size = 0.65, color = "#2B2B2B") %<+% meta
+  p <- ggtree(tr_sub, size = 0.58, color = "#2B2B2B") %<+% meta
   p$data <- parse_support_df(p$data)
   mx <- max(p$data$x, na.rm = TRUE)
 
   p +
     geom_nodelab(
-      data = subset(p$data, !isTip & (!is.na(ufb) & ufb >= 65)),
+      data = subset(p$data, !isTip & (!is.na(ufb) & ufb >= 70)),
       aes(label = label),
-      size = 2.4, hjust = 1.15, vjust = -0.45, color = "#333333"
+      size = 2.1, hjust = 1.15, vjust = -0.45, color = "#333333"
     ) +
     geom_tippoint(
       aes(fill = clade_group, shape = status_group == "Query"),
-      size = 3.1, color = "#1B1B1B", stroke = 0.4
+      size = 2.55, color = "#1B1B1B", stroke = 0.35
     ) +
     scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 23), guide = "none") +
     scale_fill_manual(values = CLADE_COLOURS, name = "Shamonda Lineage") +
@@ -510,11 +526,11 @@ build_shamonda_zoom <- function(ds, panel_title) {
       aes(label = sprintf("%s (%s, %s) [%s]", gsub(" \\(RefSeq\\)| \\(Mapping Ref\\)", "", isolate), country, year, accession),
           fontface = ifelse(status_group == "Query", "bold", "plain"),
           color = ifelse(status_group == "Query", "query", "ref")),
-      size = 2.95, offset = mx * 0.025
+      size = 2.45, offset = mx * 0.025
     ) +
     scale_color_manual(values = c("query" = "#B83300", "ref" = "#1B1B1B"), guide = "none") +
-    geom_treescale(x = mx * 0.04, y = 1.1, width = 0.02, fontsize = 2.6, linesize = 0.55) +
-    coord_cartesian(xlim = c(0, mx * 1.95), ylim = c(0.5, Ntip(tr_sub) + 0.8), clip = "off") +
+    geom_treescale(x = mx * 0.04, y = 1.3, width = 0.02, fontsize = 2.5, linesize = 0.52) +
+    coord_cartesian(xlim = c(0, mx * 2.15), ylim = c(0.5, Ntip(tr_sub) + 0.9), clip = "off") +
     labs(title = panel_title) +
     theme_tree() +
     theme(
@@ -524,13 +540,13 @@ build_shamonda_zoom <- function(ds, panel_title) {
     )
 }
 
-z_L  <- build_shamonda_zoom("L", "A. L Segment (RdRp) -- Shamonda Clade") + theme(legend.position = "none")
-z_M  <- build_shamonda_zoom("M", "B. M Segment (GPC) -- Shamonda Clade")
-z_LM <- build_shamonda_zoom("LM_concat", "C. Partitioned L+M Supermatrix -- Shamonda Clade") + theme(legend.position = "none")
+z_L  <- build_shamonda_zoom("L", "A. L Segment (RdRp): Shamonda Clade") + theme(legend.position = "none")
+z_M  <- build_shamonda_zoom("M", "B. M Segment (GPC): Shamonda Clade")
+z_LM <- build_shamonda_zoom("LM_concat", "C. Partitioned L+M Supermatrix: Shamonda Clade") + theme(legend.position = "none")
 
 fig4 <- patchwork::wrap_plots(z_L, z_M, z_LM, ncol = 3) +
   patchwork::plot_annotation(
-    title = "High-Resolution Epidemiological Subtrees of the 2026 European Shamonda Virus Clade",
-    subtitle = "Rooted on prototype Ib-An-5550 (Nigeria, 1965). Internal node labels show SH-aLRT / Ultrafast Bootstrap (%) where UFB >= 65."
+    title = "High-Resolution Epidemiological Subtrees of the 2026 European Shamonda Virus Clades (SHAV-EU2 and SHAV-EU1)",
+    subtitle = "Rooted on prototype Ib-An-5550 (Nigeria, 1965; n = 32 Shamonda isolates). Internal node labels show SH-aLRT / Ultrafast Bootstrap (%) where UFB >= 70."
   )
-save_pub_plot(fig4, "fig4_shamonda_eu2026_subtree_zoom", width = 18.5, height = 6.8)
+save_pub_plot(fig4, "fig4_shamonda_eu2026_subtree_zoom", width = 21.5, height = 11.8)

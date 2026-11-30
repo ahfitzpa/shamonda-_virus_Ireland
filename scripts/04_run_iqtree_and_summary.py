@@ -25,7 +25,7 @@ from Bio import Phylo
 
 
 IQ_PATTERNS = {
-    "model": r"(?:Best-fit model|Model of evolution):\s*(\S+)",
+    "model": r"(?:Best-fit model(?:\s+according\s+to\s+\w+)?|Model of evolution):\s*(\S+)",
     "n_sites": r"Input data:\s*\d+\s+sequences\s+with\s+(\d+)\s+",
     "n_taxa": r"Input data:\s*(\d+)\s+sequences",
     "log_likelihood": r"Log-likelihood of the tree:\s*([-0-9.]+)",
@@ -109,6 +109,9 @@ def main() -> int:
     ap.add_argument("--config", default="configs/shamonda_phylo.yaml")
     ap.add_argument("--workdir", default=".")
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--datasets", nargs="+", default=["L", "M", "S", "S_window", "LM_concat"])
+    ap.add_argument("--moltypes", nargs="+", default=["nt", "aa"])
+    ap.add_argument("--skip-existing", action="store_true")
     args = ap.parse_args()
 
     workdir = Path(args.workdir).resolve()
@@ -118,23 +121,35 @@ def main() -> int:
     iq_bin = find_iqtree_bin()
 
     ufb = int(pcfg.get("ufb_replicates", 1000))
+    ufb_max_iter = int(pcfg.get("ufb_max_iter", 250))
     alrt = int(pcfg.get("alrt_replicates", 1000))
     min_ufb = float(pcfg.get("min_ufb", 70))
     min_alrt = float(pcfg.get("min_alrt", 90))
     outgroup = "BUNV_UG_RefSeq"
 
-    datasets = ["L", "M", "S", "S_window", "LM_concat"]
-    summaries = []
+    all_datasets = ["L", "M", "S", "S_window", "LM_concat"]
+    run_datasets = set(args.datasets)
+    run_moltypes = set(args.moltypes)
 
-    for ds in datasets:
+    for ds in all_datasets:
+        if ds not in run_datasets:
+            continue
         ds_dir = phylo_dir / ds
         if not ds_dir.exists():
             continue
         for mol in ["nt", "aa"]:
+            if mol not in run_moltypes:
+                continue
             aln = ds_dir / f"aln.trimmed.{mol}.fasta"
             if not aln.exists():
                 continue
             prefix = ds_dir / f"iqtree_{mol}"
+            iqtree_rep = Path(str(prefix) + ".iqtree")
+            tree_out = ds_dir / f"ml_tree.{mol}.newick"
+            if args.skip_existing and tree_out.exists() and iqtree_rep.exists():
+                print(f"[IQ-TREE2] {ds:9s} ({mol.upper()}): reusing existing output", file=sys.stderr)
+                continue
+
             part_nex = ds_dir / f"partitions.{mol}.nex"
             seqtype = "DNA" if mol == "nt" else "AA"
 
@@ -144,12 +159,14 @@ def main() -> int:
                 "-st", seqtype,
                 "-m", str(pcfg.get("iqtree_model", "MFP")),
                 "-B", str(ufb),
+                "--nmax", str(ufb_max_iter),
                 "-alrt", str(alrt),
                 "-o", outgroup,
                 "-T", str(args.threads),
-                "-redo",
                 "-pre", str(prefix),
             ]
+            if not args.skip_existing:
+                cmd.append("-redo")
             if part_nex.exists():
                 cmd.extend(["-p", str(part_nex)])
 
@@ -157,13 +174,19 @@ def main() -> int:
             with open(log_path, "w", encoding="utf-8") as log_fh:
                 subprocess.run(cmd, stdout=log_fh, stderr=subprocess.STDOUT, check=True)
 
-            tree_out = ds_dir / f"ml_tree.{mol}.newick"
             shutil.copyfile(str(prefix) + ".treefile", tree_out)
 
-            metrics = parse_iqtree_report(
-                Path(str(prefix) + ".iqtree"),
-                ds_dir / f"support.{mol}.tsv",
-            )
+    # Rebuild unified summary across all completed datasets
+    summaries = []
+    for ds in all_datasets:
+        ds_dir = phylo_dir / ds
+        for mol in ["nt", "aa"]:
+            prefix = ds_dir / f"iqtree_{mol}"
+            iqtree_rep = Path(str(prefix) + ".iqtree")
+            tree_out = ds_dir / f"ml_tree.{mol}.newick"
+            if not (tree_out.exists() and iqtree_rep.exists()):
+                continue
+            metrics = parse_iqtree_report(iqtree_rep, ds_dir / f"support.{mol}.tsv")
             row = summarise_tree(
                 dataset=ds,
                 moltype=mol,
@@ -181,11 +204,12 @@ def main() -> int:
                 file=sys.stderr,
             )
 
-    summary_tsv = phylo_dir / "phylo_summary_all.tsv"
-    with open(summary_tsv, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(summaries[0].keys()), delimiter="\t")
-        w.writeheader()
-        w.writerows(summaries)
+    if summaries:
+        summary_tsv = phylo_dir / "phylo_summary_all.tsv"
+        with open(summary_tsv, "w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(summaries[0].keys()), delimiter="\t")
+            w.writeheader()
+            w.writerows(summaries)
 
     return 0
 

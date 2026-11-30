@@ -208,9 +208,11 @@ def extract_diagnostic_sites(
         for r in csv.DictReader(fh, delimiter="\t"):
             meta[r["taxon_id"]] = r
 
-    # Focus diagnostic panel on Shamonda (Europe 2026 + Historical), Schmallenberg, and Sathuperi/Douglas
+    # Focus diagnostic panel on Shamonda (SHAV-EU2, SHAV-EU1, Historical), Schmallenberg, and Sathuperi/Douglas
     focus_groups = {
         "Query (UCD Ireland)",
+        "SHAV-EU2 (Europe 2026)",
+        "SHAV-EU1 (Europe 2026)",
         "Shamonda (Europe 2026)",
         "Shamonda (Historical)",
         "Schmallenberg virus",
@@ -220,9 +222,17 @@ def extract_diagnostic_sites(
         t for t in seqs
         if meta.get(t, {}).get("clade_group") in focus_groups
     ]
-    sham_eu_taxa = [
+    sham_eu2_taxa = [
         t for t in focus_taxa
-        if meta.get(t, {}).get("clade_group") == "Shamonda (Europe 2026)"
+        if meta.get(t, {}).get("clade_group") in {"SHAV-EU2 (Europe 2026)", "Shamonda (Europe 2026)"}
+    ]
+    sham_eu_all_taxa = [
+        t for t in focus_taxa
+        if meta.get(t, {}).get("clade_group") in {
+            "SHAV-EU2 (Europe 2026)",
+            "SHAV-EU1 (Europe 2026)",
+            "Shamonda (Europe 2026)",
+        }
     ]
 
     q_seq = seqs[query_id]
@@ -233,22 +243,25 @@ def extract_diagnostic_sites(
         q_c = q_seq[idx]
         if q_c not in valid_chars:
             continue
-        eu_chars = {seqs[t][idx] for t in sham_eu_taxa if seqs[t][idx] in valid_chars}
+        eu2_chars = {seqs[t][idx] for t in sham_eu2_taxa if seqs[t][idx] in valid_chars}
+        eu_all_chars = {seqs[t][idx] for t in sham_eu_all_taxa if seqs[t][idx] in valid_chars}
         all_chars = {seqs[t][idx] for t in focus_taxa if seqs[t][idx] in valid_chars}
         if len(all_chars) < 2:
             continue
 
-        # Classify polymorphism relevance
-        differs_within_eu2026 = int(len(eu_chars | {q_c}) > 1)
-        unique_to_ucd_vs_eu2026 = int(bool(eu_chars) and q_c not in eu_chars)
+        # Classify polymorphism relevance: within SHAV-EU2 (UCD's outbreak clade) vs broader EU 2026
+        differs_within_eu2 = int(len(eu2_chars | {q_c}) > 1)
+        unique_to_ucd_vs_eu2 = int(bool(eu2_chars) and q_c not in eu2_chars)
+        differs_within_eu_all = int(len(eu_all_chars | {q_c}) > 1)
 
         row = {
             "segment": seg,
             "moltype": moltype,
             "aln_pos_1based": idx + 1,
             "ucd_state": q_c,
-            "eu2026_polymorphic": differs_within_eu2026,
-            "ucd_private_vs_eu2026": unique_to_ucd_vs_eu2026,
+            "eu2026_polymorphic": differs_within_eu2,
+            "eu2026_all_polymorphic": differs_within_eu_all,
+            "ucd_private_vs_eu2026": unique_to_ucd_vs_eu2,
         }
         for t in focus_taxa:
             row[t] = seqs[t][idx]
