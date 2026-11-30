@@ -79,7 +79,7 @@ rule process_drafts:
         "envs/env_phylo.yaml"
     shell:
         """
-        python3 scripts/01_process_shamonda_drafts.py --config {input.cfg} --workdir .
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/01_process_shamonda_drafts.py --config {input.cfg} --workdir .
         """
 
 
@@ -105,7 +105,7 @@ rule fetch_simbu_refs:
         "envs/env_phylo.yaml"
     shell:
         """
-        python3 scripts/02_fetch_simbu_refs.py --config {input.cfg} --workdir .
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/02_fetch_simbu_refs.py --config {input.cfg} --workdir .
         """
 
 
@@ -130,7 +130,7 @@ rule align_and_trim:
         "envs/env_phylo.yaml"
     shell:
         """
-        python3 scripts/03_align_and_trim.py --config {input.cfg} --workdir . --threads {threads}
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/03_align_and_trim.py --config {input.cfg} --workdir . --threads {threads}
         """
 
 
@@ -153,7 +153,7 @@ rule iqtree_ml:
         "envs/env_phylo.yaml"
     shell:
         """
-        python3 scripts/04_run_iqtree_and_summary.py --config {input.cfg} --workdir . --threads {threads}
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/04_run_iqtree_and_summary.py --config {input.cfg} --workdir . --threads {threads}
         """
 
 
@@ -184,7 +184,7 @@ rule nj_and_ggtree_plots:
         "envs/env_ggtree.yaml"
     shell:
         """
-        Rscript scripts/05_infer_nj_and_plot_ggtree.R . {params.n_boot}
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}Rscript" scripts/05_infer_nj_and_plot_ggtree.R . {params.n_boot}
         """
 
 
@@ -209,7 +209,7 @@ rule companion_qc_plots:
         "envs/env_phylo.yaml"
     shell:
         """
-        python3 scripts/06_plot_qc_and_diagnostics.py --workdir .
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/06_plot_qc_and_diagnostics.py --workdir .
         """
 
 
@@ -245,7 +245,7 @@ rule advanced_eu2026_analyses:
         "envs/env_phylo.yaml"
     shell:
         """
-        python3 scripts/08_advanced_eu2026_analyses.py --workdir .
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/08_advanced_eu2026_analyses.py --workdir .
         """
 
 
@@ -275,5 +275,5 @@ rule build_html_report:
         "envs/env_phylo.yaml"
     shell:
         """
-        python3 scripts/07_build_html_report.py --md {input.md} --css {input.css} --out {output.html}
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/07_build_html_report.py --md {input.md} --css {input.css} --out {output.html}
         """
