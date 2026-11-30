@@ -115,18 +115,28 @@ def fetch_genbank_cached(acc: str, cache_dir: Path) -> str:
         "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
         f"?db=nuccore&id={acc}&rettype=gb&retmode=text"
     )
-    txt = urllib.request.urlopen(url, timeout=60).read().decode("utf-8", "ignore")
-    gb_path.write_text(txt, encoding="utf-8")
-    time.sleep(0.38)
-    return txt
+    last_err: Exception | None = None
+    for attempt in range(5):
+        try:
+            txt = urllib.request.urlopen(url, timeout=60).read().decode("utf-8", "ignore")
+            if len(txt) > 100 and "LOCUS" in txt:
+                gb_path.write_text(txt, encoding="utf-8")
+                time.sleep(0.42)
+                return txt
+        except Exception as exc:
+            last_err = exc
+        time.sleep(1.2 * (attempt + 1))
+    raise RuntimeError(f"Failed to fetch GenBank record {acc}: {last_err}")
 
 
 def find_primary_cds(seq_str: str, rec, min_aa: int = 150) -> tuple[str, int, int, str]:
     """Return (positive_sense_nt_seq, cds_start_0based, cds_end_0based, aa_seq).
 
-    Uses GenBank CDS annotations if present and sufficiently long; otherwise
-    scans all 6 reading frames to identify the primary Orthobunyavirus ORF
-    (L = RdRp, M = GPC, S = Nucleocapsid N) and normalizes to positive sense.
+    Uses GenBank CDS annotations if present and sufficiently long (honouring
+    `codon_start` on 5'-partial records and mapping ambiguous N-containing
+    codons to 'X'); otherwise scans all 6 reading frames to identify the
+    primary Orthobunyavirus ORF (L = RdRp, M = GPC, S = Nucleocapsid N) and
+    normalizes to positive sense.
     """
     seq_upper = seq_str.upper()
 
@@ -136,23 +146,41 @@ def find_primary_cds(seq_str: str, rec, min_aa: int = 150) -> tuple[str, int, in
         if feat.type != "CDS":
             continue
         prod = " ".join(feat.qualifiers.get("product", [""])).lower()
-        if "non-structural" in prod or "nonstructural protein nss" in prod or prod.strip() == "nss":
+        if "non-structural" in prod or "nonstructural" in prod or prod.strip() == "nss":
             continue
-        cds_nt = str(feat.extract(rec.seq)).upper()
-        aa = str(Seq(cds_nt).translate(to_stop=False)).split("*")[0]
-        if len(aa) >= min_aa and (best_feat is None or len(aa) > best_feat[0]):
-            strand = feat.location.strand or 1
-            s0 = int(feat.location.start)
-            e0 = int(feat.location.end)
-            best_feat = (len(aa), strand, s0, e0, aa)
-
-    if best_feat is not None:
-        _, strand, s0, e0, aa = best_feat
+        codon_start = int(feat.qualifiers.get("codon_start", ["1"])[0])
+        offset = max(0, codon_start - 1)
+        strand = feat.location.strand or 1
+        s0 = int(feat.location.start)
+        e0 = int(feat.location.end)
         if strand == -1:
             rc_seq = str(Seq(seq_upper).reverse_complement())
             L = len(seq_upper)
-            return rc_seq, L - e0, L - s0, aa
-        return seq_upper, s0, e0, aa
+            rs0 = L - e0 + offset
+            re0 = L - s0
+            cds_nt = rc_seq[rs0:re0]
+            trim_rem = len(cds_nt) % 3
+            if trim_rem:
+                re0 -= trim_rem
+                cds_nt = rc_seq[rs0:re0]
+            aa, _ = translate_ambiguous_cds(cds_nt)
+            if len(aa) >= min_aa and (best_feat is None or len(aa) > best_feat[0]):
+                best_feat = (len(aa), rc_seq, rs0, re0, aa)
+        else:
+            fs0 = s0 + offset
+            fe0 = e0
+            cds_nt = seq_upper[fs0:fe0]
+            trim_rem = len(cds_nt) % 3
+            if trim_rem:
+                fe0 -= trim_rem
+                cds_nt = seq_upper[fs0:fe0]
+            aa, _ = translate_ambiguous_cds(cds_nt)
+            if len(aa) >= min_aa and (best_feat is None or len(aa) > best_feat[0]):
+                best_feat = (len(aa), seq_upper, fs0, fe0, aa)
+
+    if best_feat is not None:
+        _, norm_seq, s0, e0, aa = best_feat
+        return norm_seq, s0, e0, aa
 
     # 2. Unannotated assembly (e.g. ENA OZ541464-66): scan 6 reading frames for longest ATG..STOP ORF
     best_orf = None  # (aa_len, strand_label, norm_seq, start0, end0, aa_seq)

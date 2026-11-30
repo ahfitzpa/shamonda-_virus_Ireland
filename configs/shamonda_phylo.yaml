@@ -48,6 +48,7 @@ phylogenetics:
   trimal_strategy: "-automated1"
   iqtree_model: "MFP"
   ufb_replicates: 1000
+  ufb_max_iter: 250
   alrt_replicates: 1000
   nj_bootstrap: 1000
   min_ufb: 70
@@ -55,15 +56,25 @@ phylogenetics:
   outgroup_clade: "Bunyamwera_virus"
   simbu_outgroup: "Oropouche_virus"
 
-# Matched tripartite (L, M, S) reference panel spanning:
-#  1) 2026 European Shamonda virus outbreak isolates (DE, CH, IT, FR)
-#  2) Historical Shamonda virus isolates (Nigeria 1965 prototype, Japan 2002/2015)
-#  3) Schmallenberg, Sathuperi, and Douglas viruses (O. schmallenbergense complex)
-#  4) Broader Simbu serogroup RefSeqs + Oropouche + Bunyamwera outgroup
+# Matched tripartite (L, M, S) reference panel (n = 43 isolates) spanning:
+#  1) 2026 European SHAV-EU2 clade (n = 14): FLI Germany (Wernike et al. Eurosurveillance 2026,
+#     PRJEB125115; n=9), Netherlands (Dijkman et al., Nov 2026; n=4), and Belgium
+#     (Coppens et al., Nov 2026; BE-2608-ID13 [UNVERIFIED, intact ORFs]; n=1).
+#     Note: BE-2608-ID12 (PZ897999-PZ898001, UNVERIFIED) is excluded due to frameshift/
+#     truncation disruptions across L, M and S preventing full ORF extraction.
+#  2) 2026 European SHAV-EU1 clade (n = 14): Germany (Wernike et al. EID 2026, PRJEB123174; n=1),
+#     France cattle (Kelleci et al. Eurosurveillance 2026, n=3; IHUMI direct submission, n=1),
+#     France human fatal encephalitis (Bonnet et al. Eurosurveillance 2026, QB221919-QB221924; n=2),
+#     Switzerland dairy cattle/aborted fetuses (Wyler et al. Viruses 2026; n=4), and
+#     Southern Italy water buffaloes (de Martinis et al. Vet. Sci. 2026; n=3).
+#  3) Historical Shamonda virus isolates (Nigeria 1965 prototype, Japan 2002/2015; n=3)
+#  4) Schmallenberg, Sathuperi, and Douglas viruses (O. schmallenbergense complex; n=4)
+#  5) Broader Simbu serogroup RefSeqs + Oropouche + Bunyamwera outgroup (n=8)
 reference_panel:
+  # --- SHAV-EU2 (Europe 2026): Germany (Wernike et al. Eurosurveillance, PRJEB125115) ---
   - isolate_key: "SHAV_DE_2026BVD09793"
     virus: "Shamonda virus"
-    clade_group: "Shamonda (Europe 2026)"
+    clade_group: "SHAV-EU2 (Europe 2026)"
     isolate: "2026BVD09793 (Mapping Ref)"
     country: "Germany"
     year: "2026"
@@ -71,36 +82,213 @@ reference_panel:
     is_mapping_ref: true
     accessions: {L: "OZ541464.1", M: "OZ541465.1", S: "OZ541466.1"}
 
-  - isolate_key: "SHAV_DE_2026BVD09774"
+  - isolate_key: "SHAV_DE_2026BVD09797"
     virus: "Shamonda virus"
-    clade_group: "Shamonda (Europe 2026)"
-    isolate: "2026BVD09774"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "2026BVD09797"
     country: "Germany"
     year: "2026"
     host: "Bos taurus"
-    accessions: {L: "OZ541491.1", M: "OZ541492.1", S: "OZ541493.1"}
+    accessions: {L: "OZ541472.1", M: "OZ541473.1", S: "OZ541474.1"}
+
+  - isolate_key: "SHAV_DE_2026BVD09771"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "2026BVD09771"
+    country: "Germany"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "OZ541431.1", M: "OZ541432.1", S: "OZ541433.1"}
+
+  - isolate_key: "SHAV_DE_2026BVD09821"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "2026BVD09821"
+    country: "Germany"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "OZ541448.1", M: "OZ541449.1", S: "OZ541450.1"}
 
   - isolate_key: "SHAV_DE_2026BVD09701"
     virus: "Shamonda virus"
-    clade_group: "Shamonda (Europe 2026)"
+    clade_group: "SHAV-EU2 (Europe 2026)"
     isolate: "2026BVD09701"
     country: "Germany"
     year: "2026"
     host: "Bos taurus"
     accessions: {L: "OZ541451.1", M: "OZ541452.1", S: "OZ541453.1"}
 
-  - isolate_key: "SHAV_EU_METAPATH_BC63"
+  - isolate_key: "SHAV_DE_2026BVD09829"
     virus: "Shamonda virus"
-    clade_group: "Shamonda (Europe 2026)"
-    isolate: "METAPATH_BC63"
-    country: "Europe"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "2026BVD09829"
+    country: "Germany"
     year: "2026"
-    host: "Ruminant"
+    host: "Bos taurus"
+    accessions: {L: "OZ541460.1", M: "OZ541461.1", S: "OZ541462.1"}
+
+  - isolate_key: "SHAV_DE_2026BVD09699"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "2026BVD09699"
+    country: "Germany"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "OZ541467.1", M: "OZ541468.1", S: "OZ541469.1"}
+
+  - isolate_key: "SHAV_DE_2026BVD09712"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "2026BVD09712"
+    country: "Germany"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "OZ541481.1", M: "OZ541482.1", S: "OZ541483.1"}
+
+  - isolate_key: "SHAV_DE_2026BVD09774"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "2026BVD09774"
+    country: "Germany"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "OZ541491.1", M: "OZ541492.1", S: "OZ541493.1"}
+
+  # --- SHAV-EU2 (Europe 2026): Netherlands (Dijkman et al., GD Animal Health, Nov 2026) ---
+  - isolate_key: "SHAV_NL_GE87045"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "GE87045"
+    country: "Netherlands"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ890441.1", M: "PZ890445.1", S: "PZ890449.1"}
+
+  - isolate_key: "SHAV_NL_OV14296"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "OV14296"
+    country: "Netherlands"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ890442.1", M: "PZ890446.1", S: "PZ890450.1"}
+
+  - isolate_key: "SHAV_NL_OV31628"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "OV31628"
+    country: "Netherlands"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ890443.1", M: "PZ890447.1", S: "PZ890451.1"}
+
+  - isolate_key: "SHAV_NL_OV58371"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "OV58371"
+    country: "Netherlands"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ890444.1", M: "PZ890448.1", S: "PZ890452.1"}
+
+  # --- SHAV-EU2 (Europe 2026): Belgium (Coppens et al., Pathosense, Nov 2026; UNVERIFIED) ---
+  - isolate_key: "SHAV_BE_2608_ID13"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU2 (Europe 2026)"
+    isolate: "BE-2608-ID13 [UNVERIFIED]"
+    country: "Belgium"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ898002.1", M: "PZ898003.1", S: "PZ898004.1"}
+
+  # --- SHAV-EU1 (Europe 2026): Germany (Wernike et al. EID, PRJEB123174) ---
+  - isolate_key: "SHAV_DE_BH68_26"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "BH68-26-Pool1112"
+    country: "Germany"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "OZ502471.1", M: "OZ502472.1", S: "OZ502473.1"}
+
+  # --- SHAV-EU1 (Europe 2026): France cattle (Kelleci et al. Eurosurveillance + IHUMI) ---
+  - isolate_key: "SHAV_FR_METAPATH_B74"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "METAPATH-B74"
+    country: "France"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ797891.1", M: "PZ797892.1", S: "PZ797893.1"}
+
+  - isolate_key: "SHAV_FR_METAPATH_BC63"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "METAPATH_BC63"
+    country: "France"
+    year: "2026"
+    host: "Bos taurus"
     accessions: {L: "OZ516531.1", M: "OZ516532.1", S: "OZ516533.1"}
+
+  - isolate_key: "SHAV_FR_METAPATH_BC62"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "METAPATH_BC62"
+    country: "France"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "OZ516534.1", M: "OZ516535.1", S: "OZ516536.1"}
+
+  - isolate_key: "SHAV_FR_IHUMI000001"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "IHUMI_Shav000001"
+    country: "France"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ860852.1", M: "PZ860853.1", S: "PZ860854.1"}
+
+  # --- SHAV-EU1 (Europe 2026): France human fatal encephalitis (Bonnet et al. Eurosurveillance) ---
+  - isolate_key: "SHAV_FR_HCL_Cerebellum"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "HCL-France (Cerebellum)"
+    country: "France"
+    year: "2026"
+    host: "Homo sapiens"
+    accessions: {L: "QB221921.1", M: "QB221920.1", S: "QB221919.1"}
+
+  - isolate_key: "SHAV_FR_HCL_CSF"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "CSF/HCL-France"
+    country: "France"
+    year: "2026"
+    host: "Homo sapiens"
+    accessions: {L: "QB221924.1", M: "QB221923.1", S: "QB221922.1"}
+
+  # --- SHAV-EU1 (Europe 2026): Switzerland dairy cattle & fetuses (Wyler et al. Viruses) ---
+  - isolate_key: "SHAV_CH_LU261239_1"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "LU_261239_1"
+    country: "Switzerland"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ831155.1", M: "PZ831159.1", S: "PZ831163.1"}
+
+  - isolate_key: "SHAV_CH_LU261239_3"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "LU_261239_3"
+    country: "Switzerland"
+    year: "2026"
+    host: "Bos taurus"
+    accessions: {L: "PZ831156.1", M: "PZ831160.1", S: "PZ831164.1"}
 
   - isolate_key: "SHAV_CH_TG261216_18"
     virus: "Shamonda virus"
-    clade_group: "Shamonda (Europe 2026)"
+    clade_group: "SHAV-EU1 (Europe 2026)"
     isolate: "TG_261216_18"
     country: "Switzerland"
     year: "2026"
@@ -109,30 +297,40 @@ reference_panel:
 
   - isolate_key: "SHAV_CH_TG261216_36"
     virus: "Shamonda virus"
-    clade_group: "Shamonda (Europe 2026)"
+    clade_group: "SHAV-EU1 (Europe 2026)"
     isolate: "TG_261216_36"
     country: "Switzerland"
     year: "2026"
     host: "Bos taurus"
     accessions: {L: "PZ831158.1", M: "PZ831162.1", S: "PZ831166.1"}
 
+  # --- SHAV-EU1 (Europe 2026): Southern Italy water buffaloes (de Martinis et al. Vet. Sci.) ---
   - isolate_key: "SHAV_IT_Bb833238"
     virus: "Shamonda virus"
-    clade_group: "Shamonda (Europe 2026)"
-    isolate: "SHAV_ITA2026_Bb_833238"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "ITA2026_Bb_833238"
     country: "Italy"
     year: "2026"
     host: "Bubalus bubalis"
     accessions: {L: "QB168409.1", M: "QB168410.1", S: "QB168411.1"}
 
-  - isolate_key: "SHAV_FR_IHUMI000001"
+  - isolate_key: "SHAV_IT_Bb410086"
     virus: "Shamonda virus"
-    clade_group: "Shamonda (Europe 2026)"
-    isolate: "IHUMI_Shav000001"
-    country: "France"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "ITA2026_Bb_410086"
+    country: "Italy"
     year: "2026"
-    host: "Bos taurus"
-    accessions: {L: "PZ860852.1", M: "PZ860853.1", S: "PZ860854.1"}
+    host: "Bubalus bubalis"
+    accessions: {L: "QB168412.1", M: "QB168413.1", S: "QB168414.1"}
+
+  - isolate_key: "SHAV_IT_Bb733491"
+    virus: "Shamonda virus"
+    clade_group: "SHAV-EU1 (Europe 2026)"
+    isolate: "ITA2026_Bb_733491"
+    country: "Italy"
+    year: "2026"
+    host: "Bubalus bubalis"
+    accessions: {L: "QB168415.1", M: "QB168416.1", S: "QB168417.1"}
 
   - isolate_key: "SHAV_NG_IbAn5550"
     virus: "Shamonda virus"

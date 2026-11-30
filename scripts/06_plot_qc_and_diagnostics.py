@@ -64,8 +64,8 @@ def plot_fig5_segmented_genome_and_identity(workdir: Path, fig_dir: Path) -> Non
         sep="\t",
     )
 
-    fig = plt.figure(figsize=(17.2, 8.9), constrained_layout=True)
-    gs = fig.add_gridspec(1, 2, width_ratios=[1.32, 1.0])
+    fig = plt.figure(figsize=(18.2, 13.8), constrained_layout=True)
+    gs = fig.add_gridspec(1, 2, width_ratios=[1.25, 1.0])
 
     # ---------------------------------------------------------------
     # Panel A: Segmented genome and high-confidence sequence coverage
@@ -293,8 +293,17 @@ def plot_fig5_segmented_genome_and_identity(workdir: Path, fig_dir: Path) -> Non
         reference_rows = identity_df[identity_df["reference_id"] == reference_id]
         first_row = reference_rows.iloc[0]
         virus_short = str(first_row["virus"]).replace(" virus", "")
+        clade_raw = str(first_row.get("clade_group", ""))
+        if "SHAV-EU2" in clade_raw:
+            virus_tag = "SHAV [EU2]"
+        elif "SHAV-EU1" in clade_raw:
+            virus_tag = "SHAV [EU1]"
+        elif virus_short == "Shamonda":
+            virus_tag = "SHAV [Hist]"
+        else:
+            virus_tag = virus_short
         row_labels.append(
-            f"{virus_short} | {reference_id.split('_', 1)[-1]} "
+            f"{virus_tag} | {reference_id.split('_', 1)[-1]} "
             f"({first_row['country']}, {first_row['year']})"
         )
         for column_index, (segment, metric, _) in enumerate(identity_columns):
@@ -321,7 +330,7 @@ def plot_fig5_segmented_genome_and_identity(workdir: Path, fig_dir: Path) -> Non
                     f"{value:.1f}",
                     ha="center",
                     va="center",
-                    fontsize=7.0,
+                    fontsize=6.2,
                     color="white" if value >= 78 else "#1F1F1F",
                     fontweight="bold" if value >= 98 else "normal",
                 )
@@ -333,11 +342,11 @@ def plot_fig5_segmented_genome_and_identity(workdir: Path, fig_dir: Path) -> Non
         fontweight="bold",
     )
     ax_b.set_yticks(range(len(row_labels)))
-    ax_b.set_yticklabels(row_labels, fontsize=7.8)
+    ax_b.set_yticklabels(row_labels, fontsize=6.7)
 
     ax_b.set_title(
         "B. Pairwise identity (%) over high-confidence sites\n"
-        "versus Sham_UCD_Draft",
+        "versus Sham_UCD_Draft (n = 43 references)",
         loc="left",
         fontsize=11.2,
         fontweight="bold",
@@ -349,7 +358,7 @@ def plot_fig5_segmented_genome_and_identity(workdir: Path, fig_dir: Path) -> Non
 
     ax_b.text(
         0.0,
-        -0.085,
+        -0.055,
         "*S-segment identity is calculated over the high-confidence N-coding region only;\n"
         "the overlapping NSs ORF is not included.",
         transform=ax_b.transAxes,
@@ -386,21 +395,12 @@ def plot_fig6_diagnostic_snvs(workdir: Path, fig_dir: Path) -> None:
         if len(european_snvs) < 8:
             european_snvs = snv_df.head(35).copy()
         else:
-            european_snvs = european_snvs.head(45).copy()
+            european_snvs = european_snvs.head(48).copy()
 
         panels.append((segment, european_snvs))
 
     if not panels:
         return
-
-    fig, axes = plt.subplots(
-        len(panels),
-        1,
-        figsize=(16.0, 5.1 * len(panels)),
-        constrained_layout=True,
-    )
-    if len(panels) == 1:
-        axes = [axes]
 
     fixed_columns = {
         "segment",
@@ -408,28 +408,49 @@ def plot_fig6_diagnostic_snvs(workdir: Path, fig_dir: Path) -> None:
         "aln_pos_1based",
         "ucd_state",
         "eu2026_polymorphic",
+        "eu2026_all_polymorphic",
         "ucd_private_vs_eu2026",
     }
+
+    clade_rank = {
+        "Query (UCD Ireland)": 0,
+        "SHAV-EU2 (Europe 2026)": 1,
+        "Shamonda (Europe 2026)": 1,
+        "SHAV-EU1 (Europe 2026)": 2,
+        "Shamonda (Historical)": 3,
+    }
+    sample_taxa = [
+        column
+        for column in panels[0][1].columns
+        if column not in fixed_columns
+        and metadata_lookup.get(column, {}).get("clade_group") in clade_rank
+    ]
+    panel_height = max(7.2, 0.28 * len(sample_taxa) + 1.8)
+
+    fig, axes = plt.subplots(
+        len(panels),
+        1,
+        figsize=(17.5, panel_height * len(panels)),
+        constrained_layout=True,
+    )
+    if len(panels) == 1:
+        axes = [axes]
 
     for ax, (segment, snv_df) in zip(axes, panels):
         taxa = [
             column
             for column in snv_df.columns
             if column not in fixed_columns
-            and metadata_lookup.get(column, {}).get("clade_group")
-            in (
-                "Query (UCD Ireland)",
-                "Shamonda (Europe 2026)",
-                "Shamonda (Historical)",
-            )
+            and metadata_lookup.get(column, {}).get("clade_group") in clade_rank
         ]
+        taxa.sort(key=lambda t: clade_rank.get(metadata_lookup.get(t, {}).get("clade_group", ""), 9))
 
         positions = snv_df["aln_pos_1based"].tolist()
         ucd_specific_flags = snv_df["ucd_private_vs_eu2026"].tolist()
 
         # Roomy left margin for isolate labels and top headroom for rotated coordinates below 2-line title
-        ax.set_xlim(-10.5, len(positions) - 0.2)
-        ax.set_ylim(-0.75, len(taxa) + 1.45)
+        ax.set_xlim(-13.5, len(positions) - 0.2)
+        ax.set_ylim(-0.75, len(taxa) + 1.8)
         ax.set_axis_off()
 
         for column_index, (position, is_ucd_specific) in enumerate(
@@ -438,12 +459,12 @@ def plot_fig6_diagnostic_snvs(workdir: Path, fig_dir: Path) -> None:
             position_label = f"{position}*" if is_ucd_specific else str(position)
             ax.text(
                 column_index,
-                len(taxa) - 0.35,
+                len(taxa) - 0.30,
                 position_label,
                 rotation=90,
                 ha="center",
                 va="bottom",
-                fontsize=7.0,
+                fontsize=6.8,
                 fontweight="bold" if is_ucd_specific else "normal",
                 color="#B83300" if is_ucd_specific else "#333333",
             )
@@ -452,17 +473,23 @@ def plot_fig6_diagnostic_snvs(workdir: Path, fig_dir: Path) -> None:
             y = len(taxa) - 1 - taxon_index
             metadata = metadata_lookup.get(taxon_id, {})
             is_query = taxon_id == "Sham_UCD_Draft"
+            clade_grp = str(metadata.get("clade_group", ""))
 
             if is_query:
-                taxon_label = "Sham_UCD_Draft (IE, 2026)"
+                taxon_label = "Sham_UCD_Draft (IE, 2026) [Query]"
             else:
+                tag = (
+                    "[EU2]" if "SHAV-EU2" in clade_grp
+                    else ("[EU1]" if "SHAV-EU1" in clade_grp else "[Hist]")
+                )
                 isolate = (
                     str(metadata.get("isolate", ""))
                     .replace(" (Mapping Ref)", "*")
                     .replace(" (RefSeq)", "")
+                    .replace(" [UNVERIFIED]", " [UNV]")
                 )
                 taxon_label = (
-                    f"{isolate} ({metadata.get('country', '')}, "
+                    f"{tag} {isolate} ({metadata.get('country', '')}, "
                     f"{metadata.get('year', '')})"
                 )
 
@@ -472,9 +499,9 @@ def plot_fig6_diagnostic_snvs(workdir: Path, fig_dir: Path) -> None:
                 taxon_label,
                 ha="right",
                 va="center",
-                fontsize=8.0,
+                fontsize=7.2,
                 fontweight="bold" if is_query else "normal",
-                color="#B83300" if is_query else "#222222",
+                color="#B83300" if is_query else ("#004C78" if "SHAV-EU2" in clade_grp else ("#442670" if "SHAV-EU1" in clade_grp else "#333333")),
             )
 
             for column_index in range(len(positions)):
@@ -488,7 +515,7 @@ def plot_fig6_diagnostic_snvs(workdir: Path, fig_dir: Path) -> None:
                         0.80,
                         facecolor=colour,
                         edgecolor="white",
-                        lw=0.45,
+                        lw=0.40,
                     )
                 )
                 ax.text(
@@ -497,18 +524,16 @@ def plot_fig6_diagnostic_snvs(workdir: Path, fig_dir: Path) -> None:
                     base,
                     ha="center",
                     va="center",
-                    fontsize=6.9,
+                    fontsize=6.4,
                     color="white" if base in "ACGT" else "#666666",
                     fontweight="bold" if is_query else "normal",
                 )
 
         ax.set_title(
-            f"Segment {segment}: Variable Nucleotide Sites Across Shamonda Virus Sequences "
-            f"with High-Confidence Sites in Sham_UCD_Draft\n"
-            f"(n = {len(positions)} sites shown; * = variant observed in UCD-bovine samples "
-            f"but not in 2026 European references)",
+            f"Segment {segment}: Variable Nucleotide Sites Across 2026 SHAV-EU2, SHAV-EU1 and Historical Shamonda Virus Sequences\n"
+            f"(n = {len(positions)} SHAV-EU2 polymorphic sites covered in Sham_UCD_Draft; * = variant observed in Sham_UCD_Draft but not in 2026 European SHAV-EU2 references)",
             loc="left",
-            fontsize=10.5,
+            fontsize=10.3,
             fontweight="bold",
             pad=8,
         )
@@ -520,7 +545,7 @@ def plot_fig6_diagnostic_snvs(workdir: Path, fig_dir: Path) -> None:
     axes[-1].legend(
         handles=legend_handles,
         loc="lower left",
-        bbox_to_anchor=(0.18, -0.10),
+        bbox_to_anchor=(0.18, -0.06),
         ncol=4,
         frameon=False,
         fontsize=8.5,
