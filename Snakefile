@@ -4,25 +4,34 @@ import os
 import yaml
 
 # =============================================================================
-# project_maureen: Tripartite Phylogenetic & ICTV L-Segment Demarcation Workflow
+# project_maureen: Two-Tier Tripartite Shamonda Virus Phylogenetic Workflow
+#                  for Irish 2026 Isolates (NF1180, SB2, SB3; Waterford & Kildare)
 #
-# Modelled on ahfitzpa/conifer_pest_virome (Phase 3):
-#   1. process_drafts          QC, callable-tract mapping, anchor frame projection
-#   2. fetch_simbu_refs        Cache ICTV RefSeq & GenBank L/M/S genomes
-#   3. align_and_trim          MAFFT L-INS-i + --add --keeplength, trimAl, ICTV L call
-#   4. iqtree_ml               IQ-TREE 2 (-m MFP -B 1000 -alrt 1000) + support tables
-#   5. nj_and_ggtree_plots     R BIONJ (1,000 bootstraps), RF concordance, ggtree Figs 1-4
-#   6. companion_qc_plots      Genome coverage map + %ID heatmap + diagnostic SNPs (Figs 5-6)
-#   7. advanced_eu2026_analyses Europe map, SHAV-EU2 SNP/edge audit, 44x44 matrix & sliding window (Figs 7-10)
-#   8. build_html_report       Rebuild standalone report_shamonda_ucd.html with fresh figures
+#   1. process_irish_genomes   QC & primary CDS/AA extraction for NF1180, SB2, SB3
+#   2. prepare_datasets        Build Tier 1 (Broad Simbu) & Tier 2 (High-Res EU-2026)
+#   3. align_and_trim          MAFFT + trimAl (Tier 1) / full-SNP NT + LMS_concat (Tier 2)
+#   4. iqtree_ml               IQ-TREE 2 (-m MFP -B 1000 -alrt 1000) across both tiers
+#   5. plot_phylogenies        ggtree Fig 1 (Simbu L/M/S) & Fig 2 (EU-2026 high-res LMS + zoom)
+#   6. plot_map_and_snps       Fig 3 (Europe map w/ Waterford & Kildare + SNP matrix + AA subs)
+#   7. build_html_report       Auto-generate data-driven report_shamonda_ireland_2026.html
 # =============================================================================
 
 CONFIG_FILE = "configs/shamonda_phylo.yaml"
 with open(CONFIG_FILE, encoding="utf-8") as fh:
     config = yaml.safe_load(fh)
 
+SAMPLES = [s["sample_id"] for s in config["samples"]]
+SAMPLE_FASTAS = [s["fasta"] for s in config["samples"]]
+
 PANEL_HASH = hashlib.md5(
-    json.dumps(config.get("reference_panel", []), sort_keys=True).encode("utf-8")
+    json.dumps(
+        {
+            "samples": config.get("samples", []),
+            "reference_panel": config.get("reference_panel", []),
+            "tier1_eu2026_representatives": config.get("tier1_eu2026_representatives", []),
+        },
+        sort_keys=True,
+    ).encode("utf-8")
 ).hexdigest()[:12]
 
 TMPDIR = os.path.join(os.getcwd(), "tmp")
@@ -30,47 +39,36 @@ os.makedirs(TMPDIR, exist_ok=True)
 os.environ["TMPDIR"] = TMPDIR
 
 SEGMENTS = ["L", "M", "S"]
-DATASETS = ["L", "M", "S", "S_window", "LM_concat"]
+TIER1_DS = ["tier1_L", "tier1_M", "tier1_S"]
+TIER2_DS = ["tier2_L", "tier2_M", "tier2_S", "tier2_LMS"]
 
 
 rule all:
     input:
-        "results/qc/draft_segment_qc.tsv",
+        "results/qc/irish_genome_qc.tsv",
         "results/demarcation/pairwise_identity_all_segments.tsv",
-        "results/demarcation/ictv_demarcation_and_reassortment.tsv",
-        "results/demarcation/clade_divergence_summary.tsv",
-        "results/diagnostics/shav_eu2_pairwise_snps.tsv",
-        "results/diagnostics/ucd_snv_functional_and_edge_audit.tsv",
-        "results/diagnostics/sliding_window_identity.tsv",
+        "results/demarcation/ictv_demarcation_summary.tsv",
+        "results/diagnostics/eu2026_pairwise_snps.tsv",
+        "results/diagnostics/irish_aa_substitutions.tsv",
         "results/phylo/phylo_summary_all.tsv",
-        "results/phylo/nj_summary_and_concordance.tsv",
-        "figures/fig1_per_segment_ml_ggtree.pdf",
-        "figures/fig2_reassortment_and_ml_nj_tanglegrams.pdf",
-        "figures/fig3_circular_simbu_clade_ggtree.pdf",
-        "figures/fig4_shamonda_eu2026_subtree_zoom.pdf",
-        "figures/fig5_genome_coverage_and_identity.pdf",
-        "figures/fig6_diagnostic_polymorphisms.pdf",
-        "figures/fig7_europe_phylogeography_2026.pdf",
-        "figures/fig8_shav_eu2_finest_scale_and_snv_audit.pdf",
-        "figures/fig9_all_vs_all_lm_identity_and_reassortment.pdf",
-        "figures/fig10_sliding_window_divergence_LMS.pdf",
-        "report_shamonda_ucd.html",
+        "figures/fig1_simbu_species_and_segments.png",
+        "figures/fig1_simbu_species_and_segments.eps",
+        "figures/fig2_eu2026_highres_phylogeny.png",
+        "figures/fig2_eu2026_highres_phylogeny.eps",
+        "figures/fig3_europe_map_and_snps.png",
+        "figures/fig3_europe_map_and_snps.eps",
 
 
-rule process_drafts:
+rule process_irish_genomes:
     input:
-        fasta = config["sample"]["draft_fasta"],
-        cov   = config["sample"]["coverage_stats"],
-        cfg   = CONFIG_FILE,
+        fastas = SAMPLE_FASTAS,
+        cfg    = CONFIG_FILE,
     output:
-        std_fa = "results/processed/sham_ucd_standardized.fasta",
-        qc     = "results/qc/draft_segment_qc.tsv",
-        tracts = "results/qc/callable_tracts.tsv",
-        vars   = "results/qc/anchor_variants.tsv",
-        cds_nt = expand("results/processed/sham_ucd_{seg}.cds.nt.fasta", seg=SEGMENTS),
-        aa     = expand("results/processed/sham_ucd_{seg}.aa.fasta", seg=SEGMENTS),
+        qc     = "results/qc/irish_genome_qc.tsv",
+        cds_nt = expand("results/processed/{sample}_{seg}.cds.nt.fasta", sample=SAMPLES, seg=SEGMENTS),
+        aa     = expand("results/processed/{sample}_{seg}.aa.fasta", sample=SAMPLES, seg=SEGMENTS),
     benchmark:
-        "benchmarks/01_process_drafts.tsv"
+        "benchmarks/01_process_irish_genomes.tsv"
     threads: 1
     resources:
         mem_gb = 4,
@@ -79,53 +77,63 @@ rule process_drafts:
         "envs/env_phylo.yaml"
     shell:
         """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/01_process_shamonda_drafts.py --config {input.cfg} --workdir .
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/01_process_irish_genomes.py --config {input.cfg} --workdir .
         """
 
 
-rule fetch_simbu_refs:
+rule prepare_datasets:
     input:
-        qc  = "results/qc/draft_segment_qc.tsv",
-        cfg = CONFIG_FILE,
+        qc     = "results/qc/irish_genome_qc.tsv",
+        cds_nt = expand("results/processed/{sample}_{seg}.cds.nt.fasta", sample=SAMPLES, seg=SEGMENTS),
+        aa     = expand("results/processed/{sample}_{seg}.aa.fasta", sample=SAMPLES, seg=SEGMENTS),
+        cfg    = CONFIG_FILE,
     output:
         iso_meta = "results/phylo/isolates_metadata.tsv",
-        nt       = expand("results/phylo/{seg}/combined.cds.nt.fasta", seg=SEGMENTS),
-        aa       = expand("results/phylo/{seg}/combined.aa.fasta", seg=SEGMENTS),
-        meta     = expand("results/phylo/{seg}/taxa_metadata.tsv", seg=SEGMENTS),
+        all_nt   = expand("results/phylo/all_{seg}/combined.cds.nt.fasta", seg=SEGMENTS),
+        all_aa   = expand("results/phylo/all_{seg}/combined.aa.fasta", seg=SEGMENTS),
+        all_meta = expand("results/phylo/all_{seg}/taxa_metadata.tsv", seg=SEGMENTS),
+        t1_aa    = expand("results/phylo/{ds}/combined.aa.fasta", ds=TIER1_DS),
+        t1_meta  = expand("results/phylo/{ds}/taxa_metadata.tsv", ds=TIER1_DS),
+        t2_nt    = expand("results/phylo/tier2_{seg}/combined.cds.nt.fasta", seg=SEGMENTS),
+        t2_meta  = expand("results/phylo/tier2_{seg}/taxa_metadata.tsv", seg=SEGMENTS),
     params:
         panel_hash = PANEL_HASH,
-        n_refs     = len(config.get("reference_panel", [])),
     benchmark:
-        "benchmarks/02_fetch_simbu_refs.tsv"
+        "benchmarks/02_prepare_datasets.tsv"
     threads: 1
     resources:
         mem_gb = 4,
-        runtime = 60,
+        runtime = 45,
     conda:
         "envs/env_phylo.yaml"
     shell:
         """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/02_fetch_simbu_refs.py --config {input.cfg} --workdir .
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/02_prepare_datasets.py --config {input.cfg} --workdir .
         """
 
 
 rule align_and_trim:
     input:
-        nt   = expand("results/phylo/{seg}/combined.cds.nt.fasta", seg=SEGMENTS),
-        aa   = expand("results/phylo/{seg}/combined.aa.fasta", seg=SEGMENTS),
-        meta = expand("results/phylo/{seg}/taxa_metadata.tsv", seg=SEGMENTS),
-        cfg  = CONFIG_FILE,
+        all_nt   = expand("results/phylo/all_{seg}/combined.cds.nt.fasta", seg=SEGMENTS),
+        all_aa   = expand("results/phylo/all_{seg}/combined.aa.fasta", seg=SEGMENTS),
+        all_meta = expand("results/phylo/all_{seg}/taxa_metadata.tsv", seg=SEGMENTS),
+        t1_aa    = expand("results/phylo/{ds}/combined.aa.fasta", ds=TIER1_DS),
+        t2_nt    = expand("results/phylo/tier2_{seg}/combined.cds.nt.fasta", seg=SEGMENTS),
+        cfg      = CONFIG_FILE,
     output:
-        trimmed_nt  = expand("results/phylo/{ds}/aln.trimmed.nt.fasta", ds=DATASETS),
-        trimmed_aa  = expand("results/phylo/{ds}/aln.trimmed.aa.fasta", ds=DATASETS),
+        t1_trimmed  = expand("results/phylo/{ds}/aln.trimmed.aa.fasta", ds=TIER1_DS),
+        t2_trimmed  = expand("results/phylo/{ds}/aln.trimmed.nt.fasta", ds=TIER2_DS),
+        t2_part     = "results/phylo/tier2_LMS/partitions.nt.nex",
         pairwise    = "results/demarcation/pairwise_identity_all_segments.tsv",
-        ictv_report = "results/demarcation/ictv_demarcation_and_reassortment.tsv",
+        ictv_report = "results/demarcation/ictv_demarcation_summary.tsv",
+        eu2_snps    = "results/diagnostics/eu2026_pairwise_snps.tsv",
+        aa_subs     = "results/diagnostics/irish_aa_substitutions.tsv",
     benchmark:
         "benchmarks/03_align_and_trim.tsv"
     threads: 4
     resources:
         mem_gb = 16,
-        runtime = 120,
+        runtime = 90,
     conda:
         "envs/env_phylo.yaml"
     shell:
@@ -136,19 +144,20 @@ rule align_and_trim:
 
 rule iqtree_ml:
     input:
-        trimmed_nt = expand("results/phylo/{ds}/aln.trimmed.nt.fasta", ds=DATASETS),
-        trimmed_aa = expand("results/phylo/{ds}/aln.trimmed.aa.fasta", ds=DATASETS),
+        t1_trimmed = expand("results/phylo/{ds}/aln.trimmed.aa.fasta", ds=TIER1_DS),
+        t2_trimmed = expand("results/phylo/{ds}/aln.trimmed.nt.fasta", ds=TIER2_DS),
+        t2_part    = "results/phylo/tier2_LMS/partitions.nt.nex",
         cfg        = CONFIG_FILE,
     output:
-        ml_nt   = expand("results/phylo/{ds}/ml_tree.nt.newick", ds=DATASETS),
-        ml_aa   = expand("results/phylo/{ds}/ml_tree.aa.newick", ds=DATASETS),
-        summary = "results/phylo/phylo_summary_all.tsv",
+        t1_trees = expand("results/phylo/{ds}/ml_tree.aa.newick", ds=TIER1_DS),
+        t2_trees = expand("results/phylo/{ds}/ml_tree.nt.newick", ds=TIER2_DS),
+        summary  = "results/phylo/phylo_summary_all.tsv",
     benchmark:
         "benchmarks/04_iqtree_ml.tsv"
     threads: 8
     resources:
         mem_gb = 16,
-        runtime = 360,
+        runtime = 240,
     conda:
         "envs/env_phylo.yaml"
     shell:
@@ -157,86 +166,44 @@ rule iqtree_ml:
         """
 
 
-rule nj_and_ggtree_plots:
+rule plot_phylogenies:
     input:
-        ml_nt    = expand("results/phylo/{ds}/ml_tree.nt.newick", ds=DATASETS),
-        ml_aa    = expand("results/phylo/{ds}/ml_tree.aa.newick", ds=DATASETS),
+        t1_trees = expand("results/phylo/{ds}/ml_tree.aa.newick", ds=TIER1_DS),
+        t2_trees = expand("results/phylo/{ds}/ml_tree.nt.newick", ds=TIER2_DS),
+        iso_meta = "results/phylo/isolates_metadata.tsv",
         pairwise = "results/demarcation/pairwise_identity_all_segments.tsv",
+        eu2_snps = "results/diagnostics/eu2026_pairwise_snps.tsv",
     output:
-        concordance = "results/phylo/nj_summary_and_concordance.tsv",
-        fig1_pdf    = "figures/fig1_per_segment_ml_ggtree.pdf",
-        fig1_png    = "figures/fig1_per_segment_ml_ggtree.png",
-        fig2_pdf    = "figures/fig2_reassortment_and_ml_nj_tanglegrams.pdf",
-        fig2_png    = "figures/fig2_reassortment_and_ml_nj_tanglegrams.png",
-        fig3_pdf    = "figures/fig3_circular_simbu_clade_ggtree.pdf",
-        fig3_png    = "figures/fig3_circular_simbu_clade_ggtree.png",
-        fig4_pdf    = "figures/fig4_shamonda_eu2026_subtree_zoom.pdf",
-        fig4_png    = "figures/fig4_shamonda_eu2026_subtree_zoom.png",
-    params:
-        n_boot = config["phylogenetics"].get("nj_bootstrap", 1000),
+        fig1_png = "figures/fig1_simbu_species_and_segments.png",
+        fig1_eps = "figures/fig1_simbu_species_and_segments.eps",
+        fig2_png = "figures/fig2_eu2026_highres_phylogeny.png",
+        fig2_eps = "figures/fig2_eu2026_highres_phylogeny.eps",
     benchmark:
-        "benchmarks/05_nj_and_ggtree_plots.tsv"
+        "benchmarks/05_plot_phylogenies.tsv"
     threads: 2
     resources:
         mem_gb = 8,
-        runtime = 120,
+        runtime = 60,
     conda:
         "envs/env_ggtree.yaml"
     shell:
         """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}Rscript" scripts/05_infer_nj_and_plot_ggtree.R . {params.n_boot}
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}Rscript" scripts/05_plot_phylogenies.R .
         """
 
 
-rule companion_qc_plots:
+rule plot_map_and_snps:
     input:
-        qc       = "results/qc/draft_segment_qc.tsv",
-        tracts   = "results/qc/callable_tracts.tsv",
-        vars     = "results/qc/anchor_variants.tsv",
-        pairwise = "results/demarcation/pairwise_identity_all_segments.tsv",
-    output:
-        fig5_pdf = "figures/fig5_genome_coverage_and_identity.pdf",
-        fig5_png = "figures/fig5_genome_coverage_and_identity.png",
-        fig6_pdf = "figures/fig6_diagnostic_polymorphisms.pdf",
-        fig6_png = "figures/fig6_diagnostic_polymorphisms.png",
-    benchmark:
-        "benchmarks/06_companion_qc_plots.tsv"
-    threads: 1
-    resources:
-        mem_gb = 4,
-        runtime = 30,
-    conda:
-        "envs/env_phylo.yaml"
-    shell:
-        """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/06_plot_qc_and_diagnostics.py --workdir .
-        """
-
-
-rule advanced_eu2026_analyses:
-    input:
-        qc       = "results/qc/draft_segment_qc.tsv",
-        tracts   = "results/qc/callable_tracts.tsv",
-        ml_lm_nt = "results/phylo/LM_concat/ml_tree.nt.newick",
-        ml_l_nt  = "results/phylo/L/ml_tree.nt.newick",
-        pairwise = "results/demarcation/pairwise_identity_all_segments.tsv",
         geojson  = "data/europe_countries_50m.geojson",
+        iso_meta = "results/phylo/isolates_metadata.tsv",
+        eu2_snps = "results/diagnostics/eu2026_pairwise_snps.tsv",
+        aa_subs  = "results/diagnostics/irish_aa_substitutions.tsv",
+        pairwise = "results/demarcation/pairwise_identity_all_segments.tsv",
     output:
-        eu2_snps  = "results/diagnostics/shav_eu2_pairwise_snps.tsv",
-        snv_audit = "results/diagnostics/ucd_snv_functional_and_edge_audit.tsv",
-        all_id    = "results/demarcation/all_vs_all_identity_LM.tsv",
-        clade_div = "results/demarcation/clade_divergence_summary.tsv",
-        sw_id     = "results/diagnostics/sliding_window_identity.tsv",
-        fig7_pdf  = "figures/fig7_europe_phylogeography_2026.pdf",
-        fig7_png  = "figures/fig7_europe_phylogeography_2026.png",
-        fig8_pdf  = "figures/fig8_shav_eu2_finest_scale_and_snv_audit.pdf",
-        fig8_png  = "figures/fig8_shav_eu2_finest_scale_and_snv_audit.png",
-        fig9_pdf  = "figures/fig9_all_vs_all_lm_identity_and_reassortment.pdf",
-        fig9_png  = "figures/fig9_all_vs_all_lm_identity_and_reassortment.png",
-        fig10_pdf = "figures/fig10_sliding_window_divergence_LMS.pdf",
-        fig10_png = "figures/fig10_sliding_window_divergence_LMS.png",
+        fig3_png = "figures/fig3_europe_map_and_snps.png",
+        fig3_eps = "figures/fig3_europe_map_and_snps.eps",
     benchmark:
-        "benchmarks/08_advanced_eu2026_analyses.tsv"
+        "benchmarks/06_plot_map_and_snps.tsv"
     threads: 1
     resources:
         mem_gb = 4,
@@ -245,35 +212,5 @@ rule advanced_eu2026_analyses:
         "envs/env_phylo.yaml"
     shell:
         """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/08_advanced_eu2026_analyses.py --workdir .
-        """
-
-
-rule build_html_report:
-    input:
-        md    = "report_shamonda_ucd.md",
-        css   = "report_style.css",
-        fig1  = "figures/fig1_per_segment_ml_ggtree.png",
-        fig2  = "figures/fig2_reassortment_and_ml_nj_tanglegrams.png",
-        fig3  = "figures/fig3_circular_simbu_clade_ggtree.png",
-        fig4  = "figures/fig4_shamonda_eu2026_subtree_zoom.png",
-        fig5  = "figures/fig5_genome_coverage_and_identity.png",
-        fig6  = "figures/fig6_diagnostic_polymorphisms.png",
-        fig7  = "figures/fig7_europe_phylogeography_2026.png",
-        fig8  = "figures/fig8_shav_eu2_finest_scale_and_snv_audit.png",
-        fig9  = "figures/fig9_all_vs_all_lm_identity_and_reassortment.png",
-        fig10 = "figures/fig10_sliding_window_divergence_LMS.png",
-    output:
-        html = "report_shamonda_ucd.html",
-    benchmark:
-        "benchmarks/07_build_html_report.tsv"
-    threads: 1
-    resources:
-        mem_gb = 2,
-        runtime = 15,
-    conda:
-        "envs/env_phylo.yaml"
-    shell:
-        """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/07_build_html_report.py --md {input.md} --css {input.css} --out {output.html}
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/06_plot_map_and_snps.py --workdir .
         """

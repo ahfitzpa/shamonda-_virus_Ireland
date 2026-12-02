@@ -3,31 +3,54 @@
 # draft consensus processing, ML + NJ phylogenetics, and ggtree publication figures.
 # Follows conventions from ahfitzpa/conifer_pest_virome (Phase 3).
 
-sample:
-  sample_id: "Sham_UCD_Draft"
-  display_name: "Shamonda virus UCD Draft (Ireland)"
-  host: "Bos taurus"
-  country: "Ireland"
-  year: "2026"
-  draft_fasta: "data/sham_ucd_draft_raw.fasta"
-  coverage_stats: "data/sham_ucd_coverage_stats.txt"
+# Irish 2026 complete tripartite query genomes (Waterford & Kildare, Ireland)
+samples:
+  - sample_id: "NF1180"
+    display_name: "NF1180 (Ireland, 2026)"
+    host: "Bos taurus"
+    country: "Ireland"
+    region: "Waterford / Kildare"
+    year: "2026"
+    fasta: "data/NF1180.fasta"
+    segment_headers: {L: "NF1180_L", M: "NF1180_M", S: "NF1180_S"}
+  - sample_id: "SB2"
+    display_name: "SB2 (Ireland, 2026)"
+    host: "Bos taurus"
+    country: "Ireland"
+    region: "Waterford / Kildare"
+    year: "2026"
+    fasta: "data/SB2.fasta"
+    segment_headers: {L: "SB2_L", M: "SB2_M", S: "SB2_S"}
+  - sample_id: "SB3"
+    display_name: "SB3 (Ireland, 2026)"
+    host: "Bos taurus"
+    country: "Ireland"
+    region: "Waterford / Kildare"
+    year: "2026"
+    fasta: "data/SB3.fasta"
+    segment_headers: {L: "SB3_L", M: "SB3_M", S: "SB3_S"}
+
+# Representative EU-2026 isolates included in Tier 1 (broad Simbu species tree)
+# so the deep Simbu phylogeny stays uncluttered while Tier 2 includes all 28 EU-2026 genomes.
+tier1_eu2026_representatives:
+  - "SHAV_DE_2026BVD09793"
+  - "SHAV_NL_GE87045"
+  - "SHAV_DE_BH68_26"
+  - "SHAV_FR_HCL_Cerebellum"
 
 # Explicit segment mapping to mapping-reference accessions
 segments:
   L:
-    draft_id: "Sham_UCD_Draft_L"
     anchor_accession: "OZ541464.1"
     protein_name: "RdRp (L polymerase)"
     short_product: "RdRp"
     expected_length_nt: 6818
   M:
-    draft_id: "Sham_UCD_Draft_M"
     anchor_accession: "OZ541465.1"
     protein_name: "M polyprotein (Gn-NSm-Gc)"
     short_product: "GPC"
-    expected_length_nt: 4291
+    expected_length_nt: 4292
   S:
-    draft_id: "Sham_UCD_Draft_S_rubbish"
     anchor_accession: "OZ541466.1"
     protein_name: "Nucleocapsid (N)"
     short_product: "N"

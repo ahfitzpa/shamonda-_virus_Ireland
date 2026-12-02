@@ -43,11 +43,10 @@ SNAKE_OPTS="--executor slurm --slurm-no-account --jobs 8 --cores 16 \
   --default-resources slurm_partition=shared runtime=120 mem_mb=0"
 
 echo "[SLURM INFO] Running project_maureen phylogenetic & ICTV demarcation workflow (2026 SHAV-EU1/EU2)"
-snakemake -s Snakefile $SNAKE_OPTS
+snakemake -s Snakefile $SNAKE_OPTS "$@"
 
 if [[ -f results/phylo/isolates_metadata.tsv ]]; then
   echo "[SLURM INFO] Isolates processed (incl. header): $(wc -l < results/phylo/isolates_metadata.tsv)"
 fi
 
-snakemake -s Snakefile --report report_project_maureen.html --jobs 1
-echo "[SLURM INFO] Workflow complete. Reports: report_shamonda_ucd.html & report_project_maureen.html"
+echo "[SLURM INFO] Workflow complete. Figures: figures/fig{1,2,3}_*.{png,eps}"

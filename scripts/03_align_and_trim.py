@@ -1,19 +1,6 @@
 #!/usr/bin/env python3
-"""Step 3: Multiple sequence alignment (MAFFT), trimming (trimAl/pytrimal),
-concatenated L+M supermatrix construction, pairwise identity tables, and
-diagnostic site extraction.
-
-Follows ahfitzpa/conifer_pest_virome (Phase 3 rules 09 & 12):
-  - Reference-first L-INS-i alignment (`mafft --localpair --maxiterate 1000`)
-    followed by `--add <query> --keeplength` so N/X-masked draft dropout tracts
-    never distort the reference alignment.
-  - Automated trimming via `trimal` CLI (conda/HPC) with transparent fallback
-    to `pytrimal` (`AutomatedTrimmer("automated1")`).
-  - Concatenated high-confidence L+M supermatrix (`LM_concat`, Zowalaty Fig. 5
-    analog) + NEXUS partition file for IQ-TREE edge-linked partition models.
-  - Pairwise NT & AA identity over non-ambiguous callable sites (`demarcation`
-    analog) and informative polymorphism tables (`diagnostic_residues` analog).
-"""
+"""Step 3: Two-tier MAFFT alignments, trimming, LMS supermatrix, ICTV demarcation,
+EU-2026 pairwise SNP matrix, and Irish non-synonymous amino acid substitution audit."""
 from __future__ import annotations
 
 import argparse
@@ -21,13 +8,14 @@ import csv
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import yaml
 
 
 def read_fasta(path: Path) -> list[tuple[str, str]]:
-    records = []
+    records: list[tuple[str, str]] = []
     hdr, chunks = None, []
     with open(path, encoding="utf-8", errors="ignore") as fh:
         for line in fh:
@@ -36,13 +24,13 @@ def read_fasta(path: Path) -> list[tuple[str, str]]:
                 continue
             if s.startswith(">"):
                 if hdr is not None:
-                    records.append((hdr, "".join(chunks)))
+                    records.append((hdr, "".join(chunks).upper()))
                 hdr = s[1:].split()[0]
                 chunks = []
             else:
                 chunks.append(s)
     if hdr is not None:
-        records.append((hdr, "".join(chunks)))
+        records.append((hdr, "".join(chunks).upper()))
     return records
 
 
@@ -55,333 +43,53 @@ def write_fasta(path: Path, records: list[tuple[str, str]]) -> None:
                 fh.write(seq[i : i + 70] + "\n")
 
 
-def run_mafft_ref_plus_query(
-    combined_fasta: Path,
-    out_aln: Path,
-    query_id: str,
-    moltype: str,
-    threads: int = 4,
-) -> None:
-    recs = read_fasta(combined_fasta)
-    q_recs = [(h, s) for h, s in recs if h == query_id]
-    r_recs = [(h, s) for h, s in recs if h != query_id]
-
-    tmp_dir = out_aln.parent / "_tmp_aln"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    ref_fa = tmp_dir / f"refs.{moltype}.fa"
-    q_fa = tmp_dir / f"query.{moltype}.fa"
-    ref_aln = tmp_dir / f"refs.aln.{moltype}.fa"
-    write_fasta(ref_fa, r_recs)
-    write_fasta(q_fa, q_recs)
-
-    extra = ["--anysymbol"] if moltype == "aa" else ["--nuc"]
-    # 1. Align complete references (mafft --auto: L-INS-i on AA, FFT-NS-i on long NT)
-    cmd_ref = [
-        "mafft", "--auto", "--thread", str(threads),
-        *extra, str(ref_fa),
-    ]
-    with open(ref_aln, "w", encoding="utf-8") as out_fh, open(
-        str(out_aln) + ".ref.log", "w", encoding="utf-8"
-    ) as log_fh:
-        subprocess.run(cmd_ref, stdout=out_fh, stderr=log_fh, check=True)
-
-    # 2. Add gapped query sequence preserving reference alignment columns
-    cmd_add = [
-        "mafft", "--thread", str(threads), *extra,
-        "--add", str(q_fa), "--keeplength", str(ref_aln),
-    ]
-    with open(out_aln, "w", encoding="utf-8") as out_fh, open(
-        str(out_aln) + ".add.log", "w", encoding="utf-8"
-    ) as log_fh:
-        subprocess.run(cmd_add, stdout=out_fh, stderr=log_fh, check=True)
-
-    # Clean uppercase output and place query first
-    aligned = read_fasta(out_aln)
-    ordered = (
-        [(h, s.upper()) for h, s in aligned if h == query_id]
-        + [(h, s.upper()) for h, s in aligned if h != query_id]
-    )
-    write_fasta(out_aln, ordered)
-    shutil.rmtree(tmp_dir, ignore_errors=True)
-
-
-def run_trim(in_aln: Path, out_trimmed: Path, moltype: str) -> None:
-    """Trim alignment using `trimal -automated1` or `pytrimal`."""
-    trimal_bin = shutil.which("trimal")
-    if trimal_bin:
-        cmd = [trimal_bin, "-automated1", "-in", str(in_aln), "-out", str(out_trimmed)]
-        subprocess.run(cmd, check=True)
+def write_tsv(path: Path, rows: list[dict[str, object]], fieldnames: list[str] | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not rows and not fieldnames:
         return
-
-    import pytrimal
-
-    recs = read_fasta(in_aln)
-    names = [r[0].encode("utf-8") for r in recs]
-    seqs = [r[1] for r in recs]
-    # pytrimal validates alphabet strictly; replace X/N only if needed? No, IUPAC includes N and X!
-    aln_obj = pytrimal.Alignment(names, seqs)
-    trimmer = pytrimal.AutomaticTrimmer("automated1")
-    trimmed = trimmer.trim(aln_obj)
-    out_recs = [
-        (n.decode("utf-8"), s)
-        for n, s in zip(trimmed.names, trimmed.sequences)
-    ]
-    write_fasta(out_trimmed, out_recs)
-
-
-def compute_pairwise_identity(
-    nt_aln: Path,
-    aa_aln: Path,
-    meta_tsv: Path,
-    query_id: str,
-    seg: str,
-    out_tsv: Path,
-) -> None:
-    nt_map = dict(read_fasta(nt_aln))
-    aa_map = dict(read_fasta(aa_aln))
-    meta_map = {}
-    with open(meta_tsv, encoding="utf-8") as fh:
-        for r in csv.DictReader(fh, delimiter="\t"):
-            meta_map[r["taxon_id"]] = r
-
-    q_nt = nt_map[query_id]
-    q_aa = aa_map[query_id]
-    q_nt_called = sum(1 for c in q_nt if c in "ACGT")
-    q_aa_called = sum(1 for c in q_aa if c not in "-X*")
-
-    rows = []
-    for tid, r_nt in nt_map.items():
-        if tid == query_id:
-            continue
-        r_aa = aa_map[tid]
-        nt_comp = [(a, b) for a, b in zip(q_nt, r_nt) if a in "ACGT" and b in "ACGT"]
-        nt_matches = sum(1 for a, b in nt_comp if a == b)
-        nt_id = 100.0 * nt_matches / len(nt_comp) if nt_comp else 0.0
-
-        aa_comp = [
-            (a, b) for a, b in zip(q_aa, r_aa)
-            if a not in "-X*" and b not in "-X*"
-        ]
-        aa_matches = sum(1 for a, b in aa_comp if a == b)
-        aa_id = 100.0 * aa_matches / len(aa_comp) if aa_comp else 0.0
-
-        m = meta_map.get(tid, {})
-        rows.append({
-            "segment": seg,
-            "query": query_id,
-            "reference_id": tid,
-            "accession": m.get("accession", "NA"),
-            "virus": m.get("virus", "NA"),
-            "clade_group": m.get("clade_group", "NA"),
-            "country": m.get("country", "NA"),
-            "year": m.get("year", "NA"),
-            "nt_compared_sites": len(nt_comp),
-            "nt_snps": len(nt_comp) - nt_matches,
-            "nt_identity_pct": round(nt_id, 2),
-            "aa_compared_sites": len(aa_comp),
-            "aa_substitutions": len(aa_comp) - aa_matches,
-            "aa_identity_pct": round(aa_id, 2),
-            "query_callable_nt": q_nt_called,
-            "query_callable_aa": q_aa_called,
-        })
-
-    rows.sort(key=lambda x: (-float(x["nt_identity_pct"]), -float(x["aa_identity_pct"])))
-    out_tsv.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_tsv, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()), delimiter="\t")
+    cols = fieldnames or list(rows[0].keys())
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols, delimiter="\t")
         w.writeheader()
         w.writerows(rows)
 
 
-def extract_diagnostic_sites(
-    aln_path: Path,
-    meta_tsv: Path,
-    query_id: str,
-    seg: str,
-    moltype: str,
-    out_tsv: Path,
-) -> None:
-    """Identify alignment positions where Sham_UCD_Draft is called and Simbu/Shamonda taxa vary."""
-    seqs = dict(read_fasta(aln_path))
-    meta = {}
-    with open(meta_tsv, encoding="utf-8") as fh:
-        for r in csv.DictReader(fh, delimiter="\t"):
-            meta[r["taxon_id"]] = r
-
-    # Focus diagnostic panel on Shamonda (SHAV-EU2, SHAV-EU1, Historical), Schmallenberg, and Sathuperi/Douglas
-    focus_groups = {
-        "Query (UCD Ireland)",
-        "SHAV-EU2 (Europe 2026)",
-        "SHAV-EU1 (Europe 2026)",
-        "Shamonda (Europe 2026)",
-        "Shamonda (Historical)",
-        "Schmallenberg virus",
-        "Sathuperi / Douglas",
-    }
-    focus_taxa = [
-        t for t in seqs
-        if meta.get(t, {}).get("clade_group") in focus_groups
-    ]
-    sham_eu2_taxa = [
-        t for t in focus_taxa
-        if meta.get(t, {}).get("clade_group") in {"SHAV-EU2 (Europe 2026)", "Shamonda (Europe 2026)"}
-    ]
-    sham_eu_all_taxa = [
-        t for t in focus_taxa
-        if meta.get(t, {}).get("clade_group") in {
-            "SHAV-EU2 (Europe 2026)",
-            "SHAV-EU1 (Europe 2026)",
-            "Shamonda (Europe 2026)",
-        }
-    ]
-
-    q_seq = seqs[query_id]
-    valid_chars = set("ACGT") if moltype == "nt" else set("ACDEFGHIKLMNPQRSTVWY")
-    rows = []
-
-    for idx in range(len(q_seq)):
-        q_c = q_seq[idx]
-        if q_c not in valid_chars:
-            continue
-        eu2_chars = {seqs[t][idx] for t in sham_eu2_taxa if seqs[t][idx] in valid_chars}
-        eu_all_chars = {seqs[t][idx] for t in sham_eu_all_taxa if seqs[t][idx] in valid_chars}
-        all_chars = {seqs[t][idx] for t in focus_taxa if seqs[t][idx] in valid_chars}
-        if len(all_chars) < 2:
-            continue
-
-        # Classify polymorphism relevance: within SHAV-EU2 (UCD's outbreak clade) vs broader EU 2026
-        differs_within_eu2 = int(len(eu2_chars | {q_c}) > 1)
-        unique_to_ucd_vs_eu2 = int(bool(eu2_chars) and q_c not in eu2_chars)
-        differs_within_eu_all = int(len(eu_all_chars | {q_c}) > 1)
-
-        row = {
-            "segment": seg,
-            "moltype": moltype,
-            "aln_pos_1based": idx + 1,
-            "ucd_state": q_c,
-            "eu2026_polymorphic": differs_within_eu2,
-            "eu2026_all_polymorphic": differs_within_eu_all,
-            "ucd_private_vs_eu2026": unique_to_ucd_vs_eu2,
-        }
-        for t in focus_taxa:
-            row[t] = seqs[t][idx]
-        rows.append(row)
-
-    out_tsv.parent.mkdir(parents=True, exist_ok=True)
-    if rows:
-        with open(out_tsv, "w", newline="", encoding="utf-8") as fh:
-            w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()), delimiter="\t")
-            w.writeheader()
-            w.writerows(rows)
+def run_mafft(in_fa: Path, out_aln: Path, moltype: str, threads: int = 4) -> None:
+    extra = ["--anysymbol"] if moltype == "aa" else ["--nuc"]
+    cmd = ["mafft", "--auto", "--thread", str(threads), *extra, str(in_fa)]
+    with open(out_aln, "w", encoding="utf-8") as out_fh, open(
+        str(out_aln) + ".log", "w", encoding="utf-8"
+    ) as log_fh:
+        subprocess.run(cmd, stdout=out_fh, stderr=log_fh, check=True)
+    recs = read_fasta(out_aln)
+    write_fasta(out_aln, [(h, s.upper()) for h, s in recs])
 
 
-def build_s_callable_window(phylo_dir: Path, query_id: str, flank_nt: int = 30) -> None:
-    """Create a targeted S-segment window alignment spanning the callable read of Sham_UCD_Draft_S."""
-    s_nt = read_fasta(phylo_dir / "S" / "aln.nt.fasta")
-    s_aa = read_fasta(phylo_dir / "S" / "aln.aa.fasta")
-    q_nt = dict(s_nt)[query_id]
-    q_aa = dict(s_aa)[query_id]
-
-    called_nt_idx = [i for i, c in enumerate(q_nt) if c in "ACGT"]
-    called_aa_idx = [i for i, c in enumerate(q_aa) if c not in "-X*"]
-    if not called_nt_idx:
+def run_trimal(in_aln: Path, out_trimmed: Path) -> None:
+    trimal_bin = shutil.which("trimal")
+    if trimal_bin:
+        subprocess.run([trimal_bin, "-automated1", "-in", str(in_aln), "-out", str(out_trimmed)], check=True)
         return
+    import pytrimal
 
-    w_dir = phylo_dir / "S_window"
-    w_dir.mkdir(parents=True, exist_ok=True)
-    s_nt0 = max(0, min(called_nt_idx) - flank_nt)
-    e_nt0 = min(len(q_nt), max(called_nt_idx) + 1 + flank_nt)
-    write_fasta(w_dir / "aln.trimmed.nt.fasta", [(h, seq[s_nt0:e_nt0]) for h, seq in s_nt])
-
-    if called_aa_idx:
-        s_aa0 = max(0, min(called_aa_idx) - max(5, flank_nt // 3))
-        e_aa0 = min(len(q_aa), max(called_aa_idx) + 1 + max(5, flank_nt // 3))
-        write_fasta(w_dir / "aln.trimmed.aa.fasta", [(h, seq[s_aa0:e_aa0]) for h, seq in s_aa])
-
-    shutil.copyfile(phylo_dir / "S" / "taxa_metadata.tsv", w_dir / "taxa_metadata.tsv")
+    recs = read_fasta(in_aln)
+    aln_obj = pytrimal.Alignment([r[0].encode("utf-8") for r in recs], [r[1] for r in recs])
+    trimmed = pytrimal.AutomaticTrimmer("automated1").trim(aln_obj)
+    write_fasta(out_trimmed, [(n.decode("utf-8"), s) for n, s in zip(trimmed.names, trimmed.sequences)])
 
 
-def build_lm_concat(phylo_dir: Path) -> None:
-    """Concatenate trimmed L + M alignments (NT and AA) with an IQ-TREE NEXUS partition file."""
-    c_dir = phylo_dir / "LM_concat"
-    c_dir.mkdir(parents=True, exist_ok=True)
-
-    for mol in ["nt", "aa"]:
-        l_recs = dict(read_fasta(phylo_dir / "L" / f"aln.trimmed.{mol}.fasta"))
-        m_recs = dict(read_fasta(phylo_dir / "M" / f"aln.trimmed.{mol}.fasta"))
-        len_l = len(next(iter(l_recs.values())))
-        len_m = len(next(iter(m_recs.values())))
-        concat_recs = [(tid, l_recs[tid] + m_recs[tid]) for tid in l_recs if tid in m_recs]
-        write_fasta(c_dir / f"aln.trimmed.{mol}.fasta", concat_recs)
-
-        part_file = c_dir / f"partitions.{mol}.nex"
-        part_file.write_text(
-            "#nexus\nbegin sets;\n"
-            f"  charset seg_L = 1-{len_l};\n"
-            f"  charset seg_M = {len_l + 1}-{len_l + len_m};\n"
-            "end;\n",
-            encoding="utf-8",
-        )
-
-    shutil.copyfile(phylo_dir / "L" / "taxa_metadata.tsv", c_dir / "taxa_metadata.tsv")
-
-
-def write_ictv_demarcation_summary(all_pairwise: list[dict], query_id: str, out_tsv: Path) -> None:
-    """Summarise primary L-segment ICTV demarcation vs closest RefSeqs & L/M reassortment status."""
-    by_seg = {"L": [], "M": [], "S": []}
-    for r in all_pairwise:
-        by_seg.setdefault(r["segment"], []).append(r)
-
-    top_L = by_seg["L"][0]
-    top_M = by_seg["M"][0]
-
-    def lookup_ref(seg: str, ref_id: str, field: str) -> str:
-        for r in by_seg.get(seg, []):
-            if r["reference_id"] == ref_id:
-                return str(r[field])
-        return "NA"
-
-    l_aa_top = float(top_L["aa_identity_pct"])
-    ictv_species = (
-        "Orthobunyavirus schmallenbergense (>=90.5% L RdRp AA identity)"
-        if l_aa_top >= 90.5
-        else "Putative distinct Orthobunyavirus species (<90.5% L RdRp AA identity)"
-    )
-    reassort = (
-        f"CONCORDANT_NON_REASSORTANT (L={top_L['virus']}, M={top_M['virus']})"
-        if top_L["virus"] == top_M["virus"]
-        else f"POTENTIAL_REASSORTANT (L={top_L['virus']}, M={top_M['virus']})"
-    )
-
-    summary_row = {
-        "query": query_id,
-        "primary_discriminator_segment": "L (RdRp)",
-        "ictv_species_call": ictv_species,
-        "lineage_call_by_L": f"{top_L['virus']} ({top_L['clade_group']})",
-        "reassortment_assessment": reassort,
-        "closest_L_isolate": top_L["reference_id"],
-        "closest_L_accession": top_L["accession"],
-        "L_closest_nt_pct": top_L["nt_identity_pct"],
-        "L_closest_aa_pct": top_L["aa_identity_pct"],
-        "L_ICTV_Shamonda_NC018463_nt_pct": lookup_ref("L", "SHAV_NG_IbAn5550", "nt_identity_pct"),
-        "L_ICTV_Shamonda_NC018463_aa_pct": lookup_ref("L", "SHAV_NG_IbAn5550", "aa_identity_pct"),
-        "L_ICTV_Schmallenberg_NC043583_nt_pct": lookup_ref("L", "SBV_RefSeq_F6", "nt_identity_pct"),
-        "L_ICTV_Schmallenberg_NC043583_aa_pct": lookup_ref("L", "SBV_RefSeq_F6", "aa_identity_pct"),
-        "L_ICTV_Sathuperi_NC018461_nt_pct": lookup_ref("L", "SATV_IN_RefSeq", "nt_identity_pct"),
-        "L_ICTV_Sathuperi_NC018461_aa_pct": lookup_ref("L", "SATV_IN_RefSeq", "aa_identity_pct"),
-        "closest_M_isolate": top_M["reference_id"],
-        "closest_M_accession": top_M["accession"],
-        "M_closest_nt_pct": top_M["nt_identity_pct"],
-        "M_closest_aa_pct": top_M["aa_identity_pct"],
-        "M_ICTV_Shamonda_NC018467_aa_pct": lookup_ref("M", "SHAV_NG_IbAn5550", "aa_identity_pct"),
-        "M_ICTV_Schmallenberg_NC043584_aa_pct": lookup_ref("M", "SBV_RefSeq_F6", "aa_identity_pct"),
-    }
-
-    out_tsv.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_tsv, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(summary_row.keys()), delimiter="\t")
-        w.writeheader()
-        w.writerow(summary_row)
+def light_gap_filter(in_aln: Path, out_aln: Path, max_gap_frac: float = 0.10) -> int:
+    """For high-resolution Tier 2 EU-2026 NT alignments: keep every column with <=10% gaps."""
+    recs = read_fasta(in_aln)
+    n_seq = len(recs)
+    aln_len = len(recs[0][1])
+    keep = [
+        i for i in range(aln_len)
+        if sum(1 for _, s in recs if s[i] == "-") / n_seq <= max_gap_frac
+    ]
+    filtered = [(h, "".join(s[i] for i in keep)) for h, s in recs]
+    write_fasta(out_aln, filtered)
+    return len(keep)
 
 
 def main() -> int:
@@ -394,87 +102,233 @@ def main() -> int:
     workdir = Path(args.workdir).resolve()
     cfg = yaml.safe_load((workdir / args.config).read_text(encoding="utf-8"))
     phylo_dir = workdir / "results" / "phylo"
-    demar_dir = workdir / "results" / "demarcation"
+    demarc_dir = workdir / "results" / "demarcation"
     diag_dir = workdir / "results" / "diagnostics"
-    query_id = cfg["sample"]["sample_id"]
+    demarc_dir.mkdir(parents=True, exist_ok=True)
+    diag_dir.mkdir(parents=True, exist_ok=True)
 
-    all_pairwise = []
-    for seg in ["L", "M", "S"]:
-        seg_dir = phylo_dir / seg
-        run_mafft_ref_plus_query(
-            seg_dir / "combined.cds.nt.fasta",
-            seg_dir / "aln.nt.fasta",
-            query_id=query_id,
-            moltype="nt",
-            threads=args.threads,
-        )
-        run_trim(seg_dir / "aln.nt.fasta", seg_dir / "aln.trimmed.nt.fasta", "nt")
+    query_ids = [s["sample_id"] for s in cfg["samples"]]
 
-        run_mafft_ref_plus_query(
-            seg_dir / "combined.aa.fasta",
-            seg_dir / "aln.aa.fasta",
-            query_id=query_id,
-            moltype="aa",
-            threads=args.threads,
-        )
-        run_trim(seg_dir / "aln.aa.fasta", seg_dir / "aln.trimmed.aa.fasta", "aa")
+    # Load isolate metadata
+    iso_meta = {}
+    with open(phylo_dir / "isolates_metadata.tsv", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            iso_meta[r["isolate_key"]] = r
 
-        pw_out = demar_dir / f"pairwise_identity_{seg}.tsv"
-        compute_pairwise_identity(
-            seg_dir / "aln.nt.fasta",
-            seg_dir / "aln.aa.fasta",
-            seg_dir / "taxa_metadata.tsv",
-            query_id=query_id,
-            seg=seg,
-            out_tsv=pw_out,
-        )
-        with open(pw_out, encoding="utf-8") as fh:
-            all_pairwise.extend(list(csv.DictReader(fh, delimiter="\t")))
+    # ------------------------------------------------------------------
+    # 1. Full 46-isolate alignments (all_{L,M,S}) -> Pairwise ID, ICTV, AA subs
+    # ------------------------------------------------------------------
+    pairwise_rows = []
+    aa_sub_rows = []
+    for seg in ("L", "M", "S"):
+        seg_dir = phylo_dir / f"all_{seg}"
+        nt_aln = seg_dir / "aln.nt.fasta"
+        aa_aln = seg_dir / "aln.aa.fasta"
+        run_mafft(seg_dir / "combined.cds.nt.fasta", nt_aln, "nt", args.threads)
+        run_mafft(seg_dir / "combined.aa.fasta", aa_aln, "aa", args.threads)
 
-        extract_diagnostic_sites(
-            seg_dir / "aln.nt.fasta",
-            seg_dir / "taxa_metadata.tsv",
-            query_id=query_id,
-            seg=seg,
-            moltype="nt",
-            out_tsv=diag_dir / f"diagnostic_sites_{seg}.nt.tsv",
-        )
-        extract_diagnostic_sites(
-            seg_dir / "aln.aa.fasta",
-            seg_dir / "taxa_metadata.tsv",
-            query_id=query_id,
-            seg=seg,
-            moltype="aa",
-            out_tsv=diag_dir / f"diagnostic_sites_{seg}.aa.tsv",
-        )
+        nt_map = dict(read_fasta(nt_aln))
+        aa_map = dict(read_fasta(aa_aln))
 
-        nt_cols = len(read_fasta(seg_dir / "aln.trimmed.nt.fasta")[0][1])
-        aa_cols = len(read_fasta(seg_dir / "aln.trimmed.aa.fasta")[0][1])
-        print(
-            f"[{seg}] MAFFT + trimAl complete: trimmed_NT={nt_cols} cols, trimmed_AA={aa_cols} cols",
-            file=sys.stderr,
-        )
+        # Pairwise NT & AA identity for each Irish isolate vs all 43 references
+        for qid in query_ids:
+            q_nt, q_aa = nt_map[qid], aa_map[qid]
+            for tid, r_nt in nt_map.items():
+                if tid in query_ids and tid == qid:
+                    continue
+                r_aa = aa_map[tid]
+                nt_comp = [(a, b) for a, b in zip(q_nt, r_nt) if a in "ACGT" and b in "ACGT"]
+                nt_m = sum(1 for a, b in nt_comp if a == b)
+                aa_comp = [(a, b) for a, b in zip(q_aa, r_aa) if a not in "-X*" and b not in "-X*"]
+                aa_m = sum(1 for a, b in aa_comp if a == b)
+                m = iso_meta.get(tid, {})
+                pairwise_rows.append({
+                    "segment": seg,
+                    "query": qid,
+                    "reference_id": tid,
+                    "virus": m.get("virus", "NA"),
+                    "clade_group": m.get("clade_group", "NA"),
+                    "country": m.get("country", "NA"),
+                    "year": m.get("year", "NA"),
+                    "nt_compared_sites": len(nt_comp),
+                    "nt_snps": len(nt_comp) - nt_m,
+                    "nt_identity_pct": round(100.0 * nt_m / len(nt_comp), 3) if nt_comp else 0.0,
+                    "aa_compared_sites": len(aa_comp),
+                    "aa_substitutions": len(aa_comp) - aa_m,
+                    "aa_identity_pct": round(100.0 * aa_m / len(aa_comp), 3) if aa_comp else 0.0,
+                })
 
-    # Combined pairwise summary + ICTV L-segment demarcation & reassortment call
-    with open(demar_dir / "pairwise_identity_all_segments.tsv", "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(all_pairwise[0].keys()), delimiter="\t")
-        w.writeheader()
-        w.writerows(all_pairwise)
+        # Non-synonymous AA substitutions in Irish isolates vs SHAV-EU2 consensus & Mapping Ref
+        eu2_ids = [k for k, m in iso_meta.items() if m.get("clade_group") == "SHAV-EU2 (Europe 2026)"]
+        map_ref_id = "SHAV_DE_2026BVD09793"
+        ref_aa = aa_map[map_ref_id]
+        ref_pos = 0
+        for aln_idx in range(len(ref_aa)):
+            r_c = ref_aa[aln_idx]
+            if r_c != "-":
+                ref_pos += 1
+            eu2_chars = [aa_map[t][aln_idx] for t in eu2_ids if aa_map[t][aln_idx] not in "-X*"]
+            if not eu2_chars:
+                continue
+            eu2_cons, eu2_cnt = Counter(eu2_chars).most_common(1)[0]
+            ie_states = {qid: aa_map[qid][aln_idx] for qid in query_ids}
+            valid_ie = {c for c in ie_states.values() if c not in "-X*"}
+            if not valid_ie:
+                continue
+            # Report position if ANY Irish isolate differs from EU2 consensus OR Irish isolates differ from each other
+            if any(c != eu2_cons for c in valid_ie) or len(valid_ie) > 1:
+                eu2_alt_count = sum(1 for c in eu2_chars if c != eu2_cons)
+                # Classify: shared by all 3 Irish, shared by NF1180+SB3, unique to one Irish isolate, etc.
+                diff_ies = [q for q in query_ids if ie_states[q] not in "-X*" and ie_states[q] != eu2_cons]
+                if len(diff_ies) == len(query_ids):
+                    category = "Shared by all 3 Irish isolates"
+                elif len(diff_ies) == 2:
+                    category = f"Shared by {'+'.join(diff_ies)}"
+                elif len(diff_ies) == 1:
+                    category = f"Unique to {diff_ies[0]}"
+                else:
+                    category = "Polymorphic"
+                aa_sub_rows.append({
+                    "segment": seg,
+                    "aa_pos_ref": ref_pos,
+                    "eu2_consensus": eu2_cons,
+                    "mapping_ref_DE": r_c,
+                    "NF1180": ie_states.get("NF1180", "-"),
+                    "SB3": ie_states.get("SB3", "-"),
+                    "SB2": ie_states.get("SB2", "-"),
+                    "eu2_non_consensus_n": eu2_alt_count,
+                    "eu2_total_n": len(eu2_chars),
+                    "category": category,
+                })
 
-    write_ictv_demarcation_summary(
-        all_pairwise,
-        query_id=query_id,
-        out_tsv=demar_dir / "ictv_demarcation_and_reassortment.tsv",
+    pairwise_rows.sort(key=lambda x: (x["segment"], x["query"], -float(x["nt_identity_pct"])))
+    write_tsv(demarc_dir / "pairwise_identity_all_segments.tsv", pairwise_rows)
+    write_tsv(
+        diag_dir / "irish_aa_substitutions.tsv",
+        aa_sub_rows,
+        fieldnames=[
+            "segment", "aa_pos_ref", "eu2_consensus", "mapping_ref_DE",
+            "NF1180", "SB3", "SB2", "eu2_non_consensus_n", "eu2_total_n", "category",
+        ],
     )
 
-    build_s_callable_window(
-        phylo_dir, query_id=query_id, flank_nt=int(cfg["qc_thresholds"].get("s_window_flank_nt", 30))
+    # ICTV L-segment RdRp demarcation summary (90% AA threshold for Orthobunyavirus species)
+    ictv_rows = []
+    for qid in query_ids:
+        for seg in ("L", "M", "S"):
+            sub = [
+                r for r in pairwise_rows
+                if r["query"] == qid and r["segment"] == seg and r["reference_id"] not in query_ids
+            ]
+            top = sub[0]
+            eu1_top = next((r for r in sub if r["clade_group"] == "SHAV-EU1 (Europe 2026)"), None)
+            sbv_top = next((r for r in sub if r["clade_group"] == "Schmallenberg virus"), None)
+            ictv_rows.append({
+                "sample_id": qid,
+                "segment": seg,
+                "top_hit_id": top["reference_id"],
+                "top_hit_clade": top["clade_group"],
+                "top_hit_country": top["country"],
+                "top_nt_id_pct": top["nt_identity_pct"],
+                "top_nt_snps": top["nt_snps"],
+                "top_aa_id_pct": top["aa_identity_pct"],
+                "top_aa_subs": top["aa_substitutions"],
+                "best_eu1_nt_id_pct": eu1_top["nt_identity_pct"] if eu1_top else "NA",
+                "best_sbv_nt_id_pct": sbv_top["nt_identity_pct"] if sbv_top else "NA",
+                "ictv_species_call": (
+                    "Orthobunyavirus schmallenbergense (Shamonda virus; L-RdRp >=90% AA)"
+                    if seg == "L" and float(top["aa_identity_pct"]) >= 90.0
+                    else ("Concordant SHAV-EU2 segment" if top["clade_group"] == "SHAV-EU2 (Europe 2026)" else "Check")
+                ),
+            })
+    write_tsv(demarc_dir / "ictv_demarcation_summary.tsv", ictv_rows)
+
+    # ------------------------------------------------------------------
+    # 2. Tier 1 (Broad Simbu AA): MAFFT + trimAl -automated1
+    # ------------------------------------------------------------------
+    for seg in ("L", "M", "S"):
+        d = phylo_dir / f"tier1_{seg}"
+        run_mafft(d / "combined.aa.fasta", d / "aln.aa.fasta", "aa", args.threads)
+        run_trimal(d / "aln.aa.fasta", d / "aln.trimmed.aa.fasta")
+
+    # ------------------------------------------------------------------
+    # 3. Tier 2 (High-Resolution EU-2026 + Historical SHAV NT):
+    #    MAFFT + light gap filter (preserves 100% of 2026 SNPs!) + LMS_concat
+    # ------------------------------------------------------------------
+    t2_seqs: dict[str, dict[str, str]] = {}
+    t2_lens: dict[str, int] = {}
+    taxon_order: list[str] = []
+    for seg in ("L", "M", "S"):
+        d = phylo_dir / f"tier2_{seg}"
+        run_mafft(d / "combined.cds.nt.fasta", d / "aln.nt.fasta", "nt", args.threads)
+        kept_len = light_gap_filter(d / "aln.nt.fasta", d / "aln.trimmed.nt.fasta", max_gap_frac=0.10)
+        recs = read_fasta(d / "aln.trimmed.nt.fasta")
+        if not taxon_order:
+            taxon_order = [h for h, _ in recs]
+        t2_seqs[seg] = dict(recs)
+        t2_lens[seg] = kept_len
+        print(f"  [Tier 2] tier2_{seg}: {len(recs)} taxa, {kept_len} nt sites retained", file=sys.stderr)
+
+    # Build Tier 2 concatenated L+M+S supermatrix + NEXUS partition file
+    lms_dir = phylo_dir / "tier2_LMS"
+    lms_dir.mkdir(parents=True, exist_ok=True)
+    concat_recs = [
+        (t, t2_seqs["L"][t] + t2_seqs["M"][t] + t2_seqs["S"][t])
+        for t in taxon_order
+    ]
+    write_fasta(lms_dir / "aln.trimmed.nt.fasta", concat_recs)
+    l_end = t2_lens["L"]
+    m_start, m_end = l_end + 1, l_end + t2_lens["M"]
+    s_start, s_end = m_end + 1, m_end + t2_lens["S"]
+    part_nex = (
+        "#nexus\n"
+        "begin sets;\n"
+        f"    charset L = 1-{l_end};\n"
+        f"    charset M = {m_start}-{m_end};\n"
+        f"    charset S = {s_start}-{s_end};\n"
+        "end;\n"
     )
-    build_lm_concat(phylo_dir)
-    print("Built S_window, LM_concat, and ICTV L-segment demarcation summary.", file=sys.stderr)
+    (lms_dir / "partitions.nt.nex").write_text(part_nex, encoding="utf-8")
+
+    # All-vs-all pairwise SNP matrix across Ireland + EU-2026 isolates (L, M, S, and total LMS)
+    eu2026_taxa = [
+        t for t in taxon_order
+        if iso_meta.get(t, {}).get("clade_group") in {
+            "Ireland 2026 (Waterford / Kildare)",
+            "SHAV-EU2 (Europe 2026)",
+            "SHAV-EU1 (Europe 2026)",
+        }
+    ]
+    snp_rows = []
+    for i, t1 in enumerate(eu2026_taxa):
+        for t2 in eu2026_taxa:
+            snps = {}
+            comp = {}
+            for seg in ("L", "M", "S"):
+                s1, s2 = t2_seqs[seg][t1], t2_seqs[seg][t2]
+                pairs = [(a, b) for a, b in zip(s1, s2) if a in "ACGT" and b in "ACGT"]
+                comp[seg] = len(pairs)
+                snps[seg] = sum(1 for a, b in pairs if a != b)
+            tot_snps = snps["L"] + snps["M"] + snps["S"]
+            tot_comp = comp["L"] + comp["M"] + comp["S"]
+            snp_rows.append({
+                "taxon_a": t1,
+                "taxon_b": t2,
+                "clade_a": iso_meta[t1]["clade_group"],
+                "clade_b": iso_meta[t2]["clade_group"],
+                "country_a": iso_meta[t1]["country"],
+                "country_b": iso_meta[t2]["country"],
+                "snps_L": snps["L"],
+                "snps_M": snps["M"],
+                "snps_S": snps["S"],
+                "snps_LMS": tot_snps,
+                "compared_nt_LMS": tot_comp,
+                "nt_identity_LMS_pct": round(100.0 * (1.0 - tot_snps / tot_comp), 3) if tot_comp else 0.0,
+            })
+    write_tsv(diag_dir / "eu2026_pairwise_snps.tsv", snp_rows)
+    print(f"Wrote EU-2026 pairwise SNP matrix ({len(eu2026_taxa)}x{len(eu2026_taxa)})", file=sys.stderr)
     return 0
 
 
 if __name__ == "__main__":
     sys.exit(main())
-
