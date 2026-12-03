@@ -8,6 +8,15 @@ benchmarks/
 references/ncbi/
 results/
 
+# Sequence data, generated figures and reports
+data/*.fasta
+data/*.fa
+data/*.fna
+figures/
+report_*.html
+report_*.md
+report_style.css
+
 # Python / R caches
 __pycache__/
 *.pyc
