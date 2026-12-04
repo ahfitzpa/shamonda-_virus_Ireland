@@ -8,8 +8,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
-import re
 import shutil
 import subprocess
 import sys
@@ -18,24 +16,8 @@ from pathlib import Path
 import yaml
 from Bio import Phylo
 
-IQ_PATTERNS = {
-    "model": r"(?:Best-fit model(?:\s+according\s+to\s+\w+)?|Model of evolution):\s*(\S+)",
-    "n_sites": r"Input data:\s*\d+\s+sequences\s+with\s+(\d+)\s+",
-    "n_taxa": r"Input data:\s*(\d+)\s+sequences",
-    "log_likelihood": r"Log-likelihood of the tree:\s*([-0-9.]+)",
-    "bic": r"Bayesian information criterion \(BIC\) score:\s*([-0-9.]+)",
-    "elapsed_seconds": r"Total wall-clock time used:\s*([0-9.]+)",
-}
-
-JOBS = [
-    ("tier1_L", "aa", "BUNV_UG_RefSeq"),
-    ("tier1_M", "aa", "BUNV_UG_RefSeq"),
-    ("tier1_S", "aa", "BUNV_UG_RefSeq"),
-    ("tier2_L", "nt", "SHAV_NG_IbAn5550"),
-    ("tier2_M", "nt", "SHAV_NG_IbAn5550"),
-    ("tier2_S", "nt", "SHAV_NG_IbAn5550"),
-    ("tier2_LMS", "nt", "SHAV_NG_IbAn5550"),
-]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shamonda_utils as utils
 
 
 def find_iqtree_bin() -> str:
@@ -47,12 +29,7 @@ def find_iqtree_bin() -> str:
 
 
 def parse_iqtree_report(iqtree_path: Path) -> dict[str, str]:
-    txt = iqtree_path.read_text(encoding="utf-8", errors="ignore")
-    metrics = {}
-    for key, pat in IQ_PATTERNS.items():
-        m = re.search(pat, txt, re.M | re.I)
-        metrics[key] = m.group(1) if m else "NA"
-    return metrics
+    return utils.parse_iqtree_report(iqtree_path)
 
 
 def summarise_tree(
@@ -89,6 +66,7 @@ def summarise_tree(
         "best_model": metrics.get("model", "NA"),
         "log_likelihood": metrics.get("log_likelihood", "NA"),
         "bic": metrics.get("bic", "NA"),
+        "elapsed_seconds": metrics.get("elapsed_seconds", "NA"),
         "n_internal_labelled": n_internal,
         "n_supported_nodes": n_supported,
         "supported_pct": round(100.0 * n_supported / n_internal, 1) if n_internal else 0.0,
@@ -115,9 +93,22 @@ def main() -> int:
     alrt = int(pcfg.get("alrt_replicates", 1000))
     min_ufb = float(pcfg.get("min_ufb", 70))
     min_alrt = float(pcfg.get("min_alrt", 90))
+    seed = int(pcfg.get("seed", 20261120))
+    tier1_outgroup = str(pcfg.get("tier1_outgroup", "BUNV_UG_RefSeq"))
+    tier2_outgroup = str(pcfg.get("tier2_outgroup", "SHAV_NG_IbAn5550"))
 
-    summaries = []
-    for ds, mol, outgroup in JOBS:
+    jobs = [
+        ("tier1_L", "aa", tier1_outgroup),
+        ("tier1_M", "aa", tier1_outgroup),
+        ("tier1_S", "aa", tier1_outgroup),
+        ("tier2_L", "nt", tier2_outgroup),
+        ("tier2_M", "nt", tier2_outgroup),
+        ("tier2_S", "nt", tier2_outgroup),
+        ("tier2_LMS", "nt", tier2_outgroup),
+    ]
+
+    summaries: list[dict[str, object]] = []
+    for ds, mol, outgroup in jobs:
         ds_dir = phylo_dir / ds
         aln = ds_dir / f"aln.trimmed.{mol}.fasta"
         prefix = ds_dir / f"iqtree_{mol}"
@@ -134,6 +125,7 @@ def main() -> int:
             "--nmax", str(ufb_max_iter),
             "-alrt", str(alrt),
             "-o", outgroup,
+            "--seed", str(seed),
             "-T", str(args.threads),
             "-pre", str(prefix),
             "-redo",
@@ -154,11 +146,7 @@ def main() -> int:
             file=sys.stderr,
         )
 
-    summary_tsv = phylo_dir / "phylo_summary_all.tsv"
-    with open(summary_tsv, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(summaries[0].keys()), delimiter="\t")
-        w.writeheader()
-        w.writerows(summaries)
+    utils.write_tsv(phylo_dir / "phylo_summary_all.tsv", summaries)
     return 0
 
 

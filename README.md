@@ -19,6 +19,7 @@ shamonda-_virus_Ireland/
 ├── Snakefile
 ├── submit_sonic.sh
 ├── run_local.sh
+├── pyproject.toml
 ├── configs/
 │   └── shamonda_phylo.yaml
 ├── data/
@@ -26,15 +27,16 @@ shamonda-_virus_Ireland/
 ├── envs/
 │   ├── env_phylo.yaml
 │   └── env_ggtree.yaml
-└── scripts/
-    ├── 01_process_irish_genomes.py
-    ├── 01_process_shamonda_drafts.py
-    ├── 02_fetch_simbu_refs.py
-    ├── 02_prepare_datasets.py
-    ├── 03_align_and_trim.py
-    ├── 04_run_iqtree_and_summary.py
-    ├── 05_plot_phylogenies.R
-    └── 06_plot_map_and_snps.py
+├── scripts/
+│   ├── shamonda_utils.py
+│   ├── 01_process_irish_genomes.py
+│   ├── 02_prepare_datasets.py
+│   ├── 03_align_and_trim.py
+│   ├── 04_run_iqtree_and_summary.py
+│   ├── 05_plot_phylogenies.R
+│   └── 06_plot_map_and_snps.py
+└── tests/
+    └── test_workflow_helpers.py
 ```
 
 ## Running the Workflow
