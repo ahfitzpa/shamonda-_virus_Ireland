@@ -54,7 +54,8 @@ def run_trimal(in_aln: Path, out_trimmed: Path, strategy: str = "-automated1") -
     aln_obj = pytrimal.Alignment([r[0].encode("utf-8") for r in recs], [r[1] for r in recs])
     trimmed = pytrimal.AutomaticTrimmer(method).trim(aln_obj)
     utils.write_records_fasta(
-        out_trimmed, [(n.decode("utf-8"), s) for n, s in zip(trimmed.names, trimmed.sequences)]
+        out_trimmed,
+        [(n.decode("utf-8"), s) for n, s in zip(trimmed.names, trimmed.sequences, strict=True)],
     )
 
 
@@ -112,9 +113,9 @@ def main() -> int:
                 if tid == qid:
                     continue
                 r_aa = aa_map[tid]
-                nt_comp = [(a, b) for a, b in zip(q_nt, r_nt) if a in "ACGT" and b in "ACGT"]
+                nt_comp = [(a, b) for a, b in zip(q_nt, r_nt, strict=True) if a in "ACGT" and b in "ACGT"]
                 nt_m = sum(1 for a, b in nt_comp if a == b)
-                aa_comp = [(a, b) for a, b in zip(q_aa, r_aa) if a not in "-X*" and b not in "-X*"]
+                aa_comp = [(a, b) for a, b in zip(q_aa, r_aa, strict=True) if a not in "-X*" and b not in "-X*"]
                 aa_m = sum(1 for a, b in aa_comp if a == b)
                 m = iso_meta.get(tid, {})
                 pairwise_rows.append({
@@ -294,7 +295,7 @@ def main() -> int:
             comp: dict[str, int] = {}
             for seg in ("L", "M", "S"):
                 s1, s2 = t2_seqs[seg][t1], t2_seqs[seg][t2]
-                pairs = [(a, b) for a, b in zip(s1, s2) if a in "ACGT" and b in "ACGT"]
+                pairs = [(a, b) for a, b in zip(s1, s2, strict=True) if a in "ACGT" and b in "ACGT"]
                 comp[seg] = len(pairs)
                 snps[seg] = sum(1 for a, b in pairs if a != b)
             tot_snps = snps["L"] + snps["M"] + snps["S"]
