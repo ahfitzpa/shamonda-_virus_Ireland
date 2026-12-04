@@ -20,6 +20,10 @@ report_style.css
 # Python / R caches
 __pycache__/
 *.pyc
+.cache/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
 .Rhistory
 .RData
 Rplots.pdf

@@ -1,25 +1,25 @@
 import hashlib
 import json
-import os
-import yaml
 
 # =============================================================================
-# project_maureen: Two-Tier Tripartite Shamonda Virus Phylogenetic Workflow
-#                  for Irish 2026 Isolates (NF1180, SB2, SB3; Waterford & Kildare)
+# Shamonda Virus Ireland 2026: Two-Tier Tripartite Phylogenetic Workflow
 #
-#   1. process_irish_genomes   QC & primary CDS/AA extraction for NF1180, SB2, SB3
+#   1. process_irish_genomes   QC & primary CDS/AA extraction for query isolates
 #   2. prepare_datasets        Build Tier 1 (Broad Simbu) & Tier 2 (High-Res EU-2026)
-#   3. align_and_trim          MAFFT + trimAl (Tier 1) / full-SNP NT + LMS_concat (Tier 2)
+#   3. align_and_trim          MAFFT + trimAl (Tier 1) / gap-filtered NT + LMS (Tier 2)
 #   4. iqtree_ml               IQ-TREE 2 (-m MFP -B 1000 -alrt 1000) across both tiers
-#   5. plot_phylogenies        ggtree Fig 1 (Simbu L/M/S) & Fig 2 (EU-2026 high-res LMS + zoom)
-#   6. plot_map_and_snps       Fig 3 (Europe map w/ Waterford & Kildare + SNP matrix + AA subs)
-#   7. build_html_report       Auto-generate data-driven report_shamonda_ireland_2026.html
+#   5. plot_phylogenies        ggtree Fig 1 (Simbu L/M/S) & Fig 2 (EU-2026 LMS + zoom)
+#   6. plot_map_and_snps       Fig 3 (Europe map + SHAV-EU2 SNP matrix + AA subs)
+#
+# Resource note: UCD Sonic's `shared` partition schedules on cores only and
+# rejects SLURM `--mem` requests outright. Rules therefore declare `mem_gb`
+# for local Snakemake bookkeeping only (not `mem_mb`), while `submit_sonic.sh`
+# passes `--default-resources ... mem_mb=0` so the SLURM executor omits `--mem`.
 # =============================================================================
 
-CONFIG_FILE = "configs/shamonda_phylo.yaml"
-with open(CONFIG_FILE, encoding="utf-8") as fh:
-    config = yaml.safe_load(fh)
+configfile: "configs/shamonda_phylo.yaml"
 
+CONFIG_FILE = workflow.configfiles[0] if workflow.configfiles else "configs/shamonda_phylo.yaml"
 SAMPLES = [s["sample_id"] for s in config["samples"]]
 SAMPLE_FASTAS = [s["fasta"] for s in config["samples"]]
 
@@ -33,10 +33,6 @@ PANEL_HASH = hashlib.md5(
         sort_keys=True,
     ).encode("utf-8")
 ).hexdigest()[:12]
-
-TMPDIR = os.path.join(os.getcwd(), "tmp")
-os.makedirs(TMPDIR, exist_ok=True)
-os.environ["TMPDIR"] = TMPDIR
 
 SEGMENTS = ["L", "M", "S"]
 TIER1_DS = ["tier1_L", "tier1_M", "tier1_S"]
@@ -67,6 +63,8 @@ rule process_irish_genomes:
         qc     = "results/qc/irish_genome_qc.tsv",
         cds_nt = expand("results/processed/{sample}_{seg}.cds.nt.fasta", sample=SAMPLES, seg=SEGMENTS),
         aa     = expand("results/processed/{sample}_{seg}.aa.fasta", sample=SAMPLES, seg=SEGMENTS),
+    log:
+        "logs/01_process_irish_genomes.log"
     benchmark:
         "benchmarks/01_process_irish_genomes.tsv"
     threads: 1
@@ -77,7 +75,8 @@ rule process_irish_genomes:
         "envs/env_phylo.yaml"
     shell:
         """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/01_process_irish_genomes.py --config {input.cfg} --workdir .
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/01_process_irish_genomes.py \
+            --config {input.cfg} --workdir . > {log} 2>&1
         """
 
 
@@ -98,6 +97,8 @@ rule prepare_datasets:
         t2_meta  = expand("results/phylo/tier2_{seg}/taxa_metadata.tsv", seg=SEGMENTS),
     params:
         panel_hash = PANEL_HASH,
+    log:
+        "logs/02_prepare_datasets.log"
     benchmark:
         "benchmarks/02_prepare_datasets.tsv"
     threads: 1
@@ -108,15 +109,16 @@ rule prepare_datasets:
         "envs/env_phylo.yaml"
     shell:
         """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/02_prepare_datasets.py --config {input.cfg} --workdir .
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/02_prepare_datasets.py \
+            --config {input.cfg} --workdir . > {log} 2>&1
         """
 
 
 rule align_and_trim:
     input:
+        iso_meta = "results/phylo/isolates_metadata.tsv",
         all_nt   = expand("results/phylo/all_{seg}/combined.cds.nt.fasta", seg=SEGMENTS),
         all_aa   = expand("results/phylo/all_{seg}/combined.aa.fasta", seg=SEGMENTS),
-        all_meta = expand("results/phylo/all_{seg}/taxa_metadata.tsv", seg=SEGMENTS),
         t1_aa    = expand("results/phylo/{ds}/combined.aa.fasta", ds=TIER1_DS),
         t2_nt    = expand("results/phylo/tier2_{seg}/combined.cds.nt.fasta", seg=SEGMENTS),
         cfg      = CONFIG_FILE,
@@ -128,6 +130,8 @@ rule align_and_trim:
         ictv_report = "results/demarcation/ictv_demarcation_summary.tsv",
         eu2_snps    = "results/diagnostics/eu2026_pairwise_snps.tsv",
         aa_subs     = "results/diagnostics/irish_aa_substitutions.tsv",
+    log:
+        "logs/03_align_and_trim.log"
     benchmark:
         "benchmarks/03_align_and_trim.tsv"
     threads: 4
@@ -138,7 +142,10 @@ rule align_and_trim:
         "envs/env_phylo.yaml"
     shell:
         """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/03_align_and_trim.py --config {input.cfg} --workdir . --threads {threads}
+        mkdir -p tmp
+        export TMPDIR="$PWD/tmp"
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/03_align_and_trim.py \
+            --config {input.cfg} --workdir . --threads {threads} > {log} 2>&1
         """
 
 
@@ -152,6 +159,8 @@ rule iqtree_ml:
         t1_trees = expand("results/phylo/{ds}/ml_tree.aa.newick", ds=TIER1_DS),
         t2_trees = expand("results/phylo/{ds}/ml_tree.nt.newick", ds=TIER2_DS),
         summary  = "results/phylo/phylo_summary_all.tsv",
+    log:
+        "logs/04_iqtree_ml.log"
     benchmark:
         "benchmarks/04_iqtree_ml.tsv"
     threads: 8
@@ -162,7 +171,10 @@ rule iqtree_ml:
         "envs/env_phylo.yaml"
     shell:
         """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/04_run_iqtree_and_summary.py --config {input.cfg} --workdir . --threads {threads}
+        mkdir -p tmp
+        export TMPDIR="$PWD/tmp"
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/04_run_iqtree_and_summary.py \
+            --config {input.cfg} --workdir . --threads {threads} > {log} 2>&1
         """
 
 
@@ -178,6 +190,8 @@ rule plot_phylogenies:
         fig1_eps = "figures/fig1_simbu_species_and_segments.eps",
         fig2_png = "figures/fig2_eu2026_highres_phylogeny.png",
         fig2_eps = "figures/fig2_eu2026_highres_phylogeny.eps",
+    log:
+        "logs/05_plot_phylogenies.log"
     benchmark:
         "benchmarks/05_plot_phylogenies.tsv"
     threads: 2
@@ -188,7 +202,9 @@ rule plot_phylogenies:
         "envs/env_ggtree.yaml"
     shell:
         """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}Rscript" scripts/05_plot_phylogenies.R .
+        mkdir -p tmp
+        export TMPDIR="$PWD/tmp"
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}Rscript" scripts/05_plot_phylogenies.R . > {log} 2>&1
         """
 
 
@@ -198,10 +214,11 @@ rule plot_map_and_snps:
         iso_meta = "results/phylo/isolates_metadata.tsv",
         eu2_snps = "results/diagnostics/eu2026_pairwise_snps.tsv",
         aa_subs  = "results/diagnostics/irish_aa_substitutions.tsv",
-        pairwise = "results/demarcation/pairwise_identity_all_segments.tsv",
     output:
         fig3_png = "figures/fig3_europe_map_and_snps.png",
         fig3_eps = "figures/fig3_europe_map_and_snps.eps",
+    log:
+        "logs/06_plot_map_and_snps.log"
     benchmark:
         "benchmarks/06_plot_map_and_snps.tsv"
     threads: 1
@@ -212,5 +229,6 @@ rule plot_map_and_snps:
         "envs/env_phylo.yaml"
     shell:
         """
-        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/06_plot_map_and_snps.py --workdir .
+        "${{CONDA_PREFIX:+$CONDA_PREFIX/bin/}}python3" scripts/06_plot_map_and_snps.py \
+            --workdir . > {log} 2>&1
         """
