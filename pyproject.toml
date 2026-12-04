@@ -1,0 +1,23 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "C4", "UP", "RUF", "FURB", "EXE", "BLE"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/06_plot_map_and_snps.py" = ["E402"]
+"scripts/01_process_irish_genomes.py" = ["E402"]
+"scripts/02_prepare_datasets.py" = ["E402"]
+"scripts/03_align_and_trim.py" = ["E402"]
+"scripts/04_run_iqtree_and_summary.py" = ["E402"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+testpaths = ["tests"]

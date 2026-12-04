@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lint, type, and test tools
+        run: python -m pip install --upgrade pip ruff mypy pytest
+
+      - name: Check shell scripts
+        run: |
+          bash -n run_local.sh submit_sonic.sh
+          shellcheck run_local.sh submit_sonic.sh
+
+      - name: Check Python syntax, lint, and types
+        run: |
+          python -m py_compile scripts/*.py tests/*.py
+          ruff check scripts/ tests/
+          mypy scripts/ tests/
+
+      - name: Run offline unit tests
+        run: pytest -v
