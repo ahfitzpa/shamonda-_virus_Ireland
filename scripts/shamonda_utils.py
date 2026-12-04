@@ -309,7 +309,7 @@ def align_draft_to_anchor(draft_seq: str, anchor_seq: str) -> tuple[str, str]:
     co-linear with the reference rather than opening artificial gaps.
     """
     if len(draft_seq) == len(anchor_seq):
-        matches = sum(1 for d, r in zip(draft_seq, anchor_seq) if d != "N" and d == r)
+        matches = sum(1 for d, r in zip(draft_seq, anchor_seq, strict=True) if d != "N" and d == r)
         called = sum(1 for d in draft_seq if d in "ACGT")
         if called > 0 and matches / called > 0.90:
             return draft_seq, anchor_seq
@@ -346,7 +346,7 @@ def project_aligned_cds(
     cds_chars: list[str] = []
     ref_pos = 0
     insertions_in_cds = 0
-    for q_ch, r_ch in zip(aln_q, aln_r):
+    for q_ch, r_ch in zip(aln_q, aln_r, strict=True):
         if r_ch == "-":
             if s0 < ref_pos < e0:
                 insertions_in_cds += 1

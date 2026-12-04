@@ -39,11 +39,11 @@ def project_to_anchor_cds(
 ) -> tuple[str, str, int, int, str]:
     """Normalize strand against positive-sense anchor and project exact primary CDS."""
     aln_fwd_q, aln_fwd_r = utils.align_draft_to_anchor(query_seq, anchor_norm)
-    fwd_matches = sum(1 for q, r in zip(aln_fwd_q, aln_fwd_r) if q in "ACGT" and q == r)
+    fwd_matches = sum(1 for q, r in zip(aln_fwd_q, aln_fwd_r, strict=True) if q in "ACGT" and q == r)
 
     rc_query = utils.reverse_complement(query_seq)
     aln_rev_q, aln_rev_r = utils.align_draft_to_anchor(rc_query, anchor_norm)
-    rev_matches = sum(1 for q, r in zip(aln_rev_q, aln_rev_r) if q in "ACGT" and q == r)
+    rev_matches = sum(1 for q, r in zip(aln_rev_q, aln_rev_r, strict=True) if q in "ACGT" and q == r)
 
     if rev_matches > fwd_matches:
         aln_q, aln_r = aln_rev_q, aln_rev_r
