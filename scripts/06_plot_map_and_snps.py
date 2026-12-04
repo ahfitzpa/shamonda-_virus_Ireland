@@ -15,14 +15,15 @@ import sys
 from pathlib import Path
 
 import matplotlib
+
 matplotlib.use("Agg")
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.collections import PatchCollection
 from matplotlib.lines import Line2D
 from matplotlib.patches import Polygon as MplPolygon
-
 
 CLADE_COLOURS = {
     "Ireland 2026 (Waterford / Kildare)": "#DE350B",
@@ -39,6 +40,8 @@ ISO2_MAP = {
     "Switzerland": "CH",
     "Italy": "IT",
 }
+
+NON_SUBSTITUTION_STATES = frozenset({"-", "X", "*"})
 
 
 def short_name(tid: str, meta_row: dict) -> str:
@@ -57,13 +60,39 @@ def plot_fig3(workdir: Path) -> None:
     fig_dir = workdir / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
 
-    meta_dict = {r["isolate_key"]: r for r in iso_meta.to_dict(orient="records")}
+    meta_records = iso_meta.to_dict(orient="records")
+    meta_dict = {r["isolate_key"]: r for r in meta_records}
+    query_ids = [r["isolate_key"] for r in meta_records if r.get("status_group") == "Query"]
+    eu2_ref_ids = [r["isolate_key"] for r in meta_records if r.get("clade_group") == "SHAV-EU2 (Europe 2026)"]
+    eu1_ref_ids = [r["isolate_key"] for r in meta_records if r.get("clade_group") == "SHAV-EU1 (Europe 2026)"]
+
+    eu2_all_ids = set(query_ids) | set(eu2_ref_ids)
+    eu1_id_set = set(eu1_ref_ids)
+    within_eu2 = snp_df[
+        snp_df["taxon_a"].isin(eu2_all_ids)
+        & snp_df["taxon_b"].isin(eu2_all_ids)
+        & (snp_df["taxon_a"] != snp_df["taxon_b"])
+    ]
+    between_eu1_eu2 = snp_df[
+        (snp_df["taxon_a"].isin(eu2_all_ids) & snp_df["taxon_b"].isin(eu1_id_set))
+        | (snp_df["taxon_b"].isin(eu2_all_ids) & snp_df["taxon_a"].isin(eu1_id_set))
+    ]
+    eu2_min_nt = (
+        f">{float(within_eu2['nt_identity_LMS_pct'].min()):.1f}% NT"
+        if len(within_eu2) > 0
+        else "SHAV-EU2 clade"
+    )
+    eu1_vs_eu2_nt = (
+        f"~{float(between_eu1_eu2['nt_identity_LMS_pct'].mean()):.1f}% NT vs EU2"
+        if len(between_eu1_eu2) > 0
+        else "SHAV-EU1 clade"
+    )
 
     fig = plt.figure(figsize=(19.5, 11.2), constrained_layout=True)
     gs = fig.add_gridspec(2, 2, width_ratios=[1.18, 1.0], height_ratios=[1.35, 0.85])
 
     # =========================================================================
-    # Panel A: European 2026 Phylogeographic Map (Waterford & Kildare, Ireland)
+    # Panel A: European 2026 Phylogeographic Map
     # =========================================================================
     ax_map = fig.add_subplot(gs[:, 0])
     ax_map.set_facecolor("#EAF2F8")
@@ -90,35 +119,35 @@ def plot_fig3(workdir: Path) -> None:
         "",
         xy=(-6.4, 52.85),
         xytext=(7.1, 51.85),
-        arrowprops=dict(
-            arrowstyle="->,head_width=0.35,head_length=0.45",
-            color="#5A9BC8",
-            lw=1.7,
-            ls="--",
-            connectionstyle="arc3,rad=0.16",
-        ),
+        arrowprops={
+            "arrowstyle": "->,head_width=0.35,head_length=0.45",
+            "color": "#5A9BC8",
+            "lw": 1.7,
+            "ls": "--",
+            "connectionstyle": "arc3,rad=0.16",
+        },
         zorder=3,
     )
     ax_map.text(
         -0.5, 54.45,
-        "SHAV-EU2 North-West Corridor\n(DE-N/W, NL, BE, Ireland; >99.1% NT)",
+        f"SHAV-EU2 North-West Corridor\n(DE-N/W, NL, BE, Ireland; {eu2_min_nt})",
         fontsize=8.3, fontweight="bold", color="#005587", ha="center", va="center",
-        bbox=dict(boxstyle="round,pad=0.3", facecolor="#EBF5FB", edgecolor="#0072B2", lw=0.8),
+        bbox={"boxstyle": "round,pad=0.3", "facecolor": "#EBF5FB", "edgecolor": "#0072B2", "lw": 0.8},
         zorder=4,
     )
     ax_map.text(
         11.2, 43.3,
-        "SHAV-EU1 Alpine / Southern Cluster\n(DE-S, FR, CH, IT; ~87.1% NT vs EU2)",
+        f"SHAV-EU1 Alpine / Southern Cluster\n(DE-S, FR, CH, IT; {eu1_vs_eu2_nt})",
         fontsize=8.3, fontweight="bold", color="#442670", ha="center", va="center",
-        bbox=dict(boxstyle="round,pad=0.3", facecolor="#F4ECF7", edgecolor="#5E3C99", lw=0.8),
+        bbox={"boxstyle": "round,pad=0.3", "facecolor": "#F4ECF7", "edgecolor": "#5E3C99", "lw": 0.8},
         zorder=4,
     )
 
+    ie_label = f"Ireland: Kildare & Waterford\n{', '.join(query_ids)} (n={len(query_ids)})"
     # (label, lat, lon, clade, host, n_iso, dx, dy, ha)
     sites = [
-        # Ireland (Waterford & Kildare — 3 complete WGS isolates: NF1180, SB2, SB3)
-        ("Ireland: Kildare & Waterford\nNF1180, SB2, SB3 (n=3)", 53.16, -6.91, "Ireland 2026 (Waterford / Kildare)", "Cattle", 3, -0.5, 1.35, "right"),
-        ("", 52.26, -7.11, "Ireland 2026 (Waterford / Kildare)", "Cattle", 3, 0.0, 0.0, "right"),
+        (ie_label, 53.16, -6.91, "Ireland 2026 (Waterford / Kildare)", "Cattle", len(query_ids), -0.5, 1.35, "right"),
+        ("", 52.26, -7.11, "Ireland 2026 (Waterford / Kildare)", "Cattle", len(query_ids), 0.0, 0.0, "right"),
         # SHAV-EU2
         ("BE: BE-2608-ID13 (n=1)", 51.05, 3.72, "SHAV-EU2 (Europe 2026)", "Cattle", 1, -1.4, -0.35, "right"),
         ("NL: Overijssel (n=3)", 52.45, 6.45, "SHAV-EU2 (Europe 2026)", "Cattle", 3, -0.9, 1.25, "right"),
@@ -155,17 +184,16 @@ def plot_fig3(workdir: Path) -> None:
                 color="#8C2D04" if is_ie else "#1F2D3D",
                 ha=ha,
                 va="center",
-                bbox=dict(
-                    boxstyle="round,pad=0.22",
-                    facecolor="#FFF5EB" if is_ie else "#FFFFFF",
-                    edgecolor=col if is_ie else "#CCCCCC",
-                    lw=0.9 if is_ie else 0.5,
-                ),
-                arrowprops=dict(arrowstyle="-", color="#777777", lw=0.65),
+                bbox={
+                    "boxstyle": "round,pad=0.22",
+                    "facecolor": "#FFF5EB" if is_ie else "#FFFFFF",
+                    "edgecolor": col if is_ie else "#CCCCCC",
+                    "lw": 0.9 if is_ie else 0.5,
+                },
+                arrowprops={"arrowstyle": "-", "color": "#777777", "lw": 0.65},
                 zorder=7,
             )
 
-    # Small direct labels for Kildare & Waterford pins
     ax_map.text(-6.55, 53.16, "Kildare", fontsize=7.2, fontweight="bold", color="#8C2D04", ha="left", va="center", zorder=8)
     ax_map.text(-6.75, 52.20, "Waterford", fontsize=7.2, fontweight="bold", color="#8C2D04", ha="left", va="center", zorder=8)
 
@@ -175,12 +203,16 @@ def plot_fig3(workdir: Path) -> None:
     ax_map.set_ylabel("Latitude (°N)", fontsize=9)
     ax_map.set_title("A", fontsize=14, fontweight="bold", loc="left", color="#172B4D")
 
+    eu1_rows = iso_meta[iso_meta["clade_group"] == "SHAV-EU1 (Europe 2026)"]
+    n_eu1_human = int((eu1_rows["host_group"] == "Human").sum())
+    n_eu1_buffalo = int((eu1_rows["country"] == "Italy").sum())
+    n_eu1_cattle = max(0, len(eu1_rows) - n_eu1_human - n_eu1_buffalo)
     legend_handles = [
-        Line2D([0], [0], marker="D", color="w", markerfacecolor="#DE350B", markeredgecolor="#111111", markersize=8.5, label="Ireland 2026 (Waterford & Kildare, n=3)"),
-        Line2D([0], [0], marker="o", color="w", markerfacecolor="#0052CC", markeredgecolor="#111111", markersize=8, label="SHAV-EU2 — Cattle (n=14)"),
-        Line2D([0], [0], marker="o", color="w", markerfacecolor="#5243AA", markeredgecolor="#111111", markersize=8, label="SHAV-EU1 — Cattle (n=9)"),
-        Line2D([0], [0], marker="^", color="w", markerfacecolor="#5243AA", markeredgecolor="#111111", markersize=8.5, label="SHAV-EU1 — Water buffalo (n=3)"),
-        Line2D([0], [0], marker="*", color="w", markerfacecolor="#5243AA", markeredgecolor="#111111", markersize=11, label="SHAV-EU1 — Human encephalitis (n=2)"),
+        Line2D([0], [0], marker="D", color="w", markerfacecolor="#DE350B", markeredgecolor="#111111", markersize=8.5, label=f"Ireland 2026 (Waterford & Kildare, n={len(query_ids)})"),
+        Line2D([0], [0], marker="o", color="w", markerfacecolor="#0052CC", markeredgecolor="#111111", markersize=8, label=f"SHAV-EU2 — Cattle (n={len(eu2_ref_ids)})"),
+        Line2D([0], [0], marker="o", color="w", markerfacecolor="#5243AA", markeredgecolor="#111111", markersize=8, label=f"SHAV-EU1 — Cattle (n={n_eu1_cattle})"),
+        Line2D([0], [0], marker="^", color="w", markerfacecolor="#5243AA", markeredgecolor="#111111", markersize=8.5, label=f"SHAV-EU1 — Water buffalo (n={n_eu1_buffalo})"),
+        Line2D([0], [0], marker="*", color="w", markerfacecolor="#5243AA", markeredgecolor="#111111", markersize=11, label=f"SHAV-EU1 — Human encephalitis (n={n_eu1_human})"),
     ]
     fig.legend(
         handles=legend_handles,
@@ -196,72 +228,96 @@ def plot_fig3(workdir: Path) -> None:
     )
 
     # =========================================================================
-    # Panel B: Pairwise L+M+S SNP Distance Matrix (Ireland + all 14 SHAV-EU2)
+    # Panel B: Pairwise L+M+S SNP Distance Matrix (Query + SHAV-EU2)
     # =========================================================================
     ax_mat = fig.add_subplot(gs[0, 1])
-    eu2_taxa = ["NF1180", "SB3", "SB2"] + [
-        r["isolate_key"] for r in iso_meta.to_dict(orient="records")
-        if r["clade_group"] == "SHAV-EU2 (Europe 2026)"
-    ]
+    eu2_taxa = query_ids + eu2_ref_ids
     sub_snp = snp_df[snp_df["taxon_a"].isin(eu2_taxa) & snp_df["taxon_b"].isin(eu2_taxa)]
     mat = sub_snp.pivot(index="taxon_a", columns="taxon_b", values="snps_LMS").loc[eu2_taxa, eu2_taxa].values.astype(float)
     labels = [short_name(t, meta_dict[t]) for t in eu2_taxa]
 
-    im = ax_mat.imshow(mat, cmap="YlGnBu", aspect="auto", vmin=0, vmax=max(1.0, np.nanmax(mat)))
+    vmax = max(1.0, float(np.nanmax(mat))) if np.isfinite(mat).any() else 1.0
+    im = ax_mat.imshow(mat, cmap="YlGnBu", aspect="auto", vmin=0, vmax=vmax)
     ax_mat.set_xticks(range(len(labels)))
     ax_mat.set_yticks(range(len(labels)))
     ax_mat.set_xticklabels(labels, rotation=45, ha="right", fontsize=7.6)
     ax_mat.set_yticklabels(labels, fontsize=7.8)
-    for idx in range(3):
+    n_query = len(query_ids)
+    for idx in range(n_query):
         ax_mat.get_xticklabels()[idx].set_color("#B34700")
         ax_mat.get_xticklabels()[idx].set_fontweight("bold")
         ax_mat.get_yticklabels()[idx].set_color("#B34700")
         ax_mat.get_yticklabels()[idx].set_fontweight("bold")
 
-    vmax = max(1.0, np.nanmax(mat))
     for i in range(len(labels)):
         for j in range(len(labels)):
-            val = int(round(mat[i, j]))
-            txt_col = "#FFFFFF" if mat[i, j] > vmax * 0.58 else "#111111"
-            ax_mat.text(j, i, str(val), ha="center", va="center", fontsize=6.8, color=txt_col, fontweight="bold" if i < 3 or j < 3 else "normal")
+            if np.isnan(mat[i, j]):
+                cell_txt = "NA"
+                txt_col = "#666666"
+            else:
+                cell_txt = str(round(float(mat[i, j])))
+                txt_col = "#FFFFFF" if mat[i, j] > vmax * 0.58 else "#111111"
+            ax_mat.text(
+                j,
+                i,
+                cell_txt,
+                ha="center",
+                va="center",
+                fontsize=6.8,
+                color=txt_col,
+                fontweight="bold" if i < n_query or j < n_query else "normal",
+            )
 
-    # Visual divider separating the 3 Irish isolates from continental SHAV-EU2
-    ax_mat.axhline(2.5, color="#DE350B", lw=1.4)
-    ax_mat.axvline(2.5, color="#DE350B", lw=1.4)
+    if n_query > 0:
+        ax_mat.axhline(n_query - 0.5, color="#DE350B", lw=1.4)
+        ax_mat.axvline(n_query - 0.5, color="#DE350B", lw=1.4)
     cbar = fig.colorbar(im, ax=ax_mat, fraction=0.036, pad=0.02)
     cbar.set_label("Total L+M+S SNPs", fontsize=8.5)
     ax_mat.set_title("B", fontsize=14, fontweight="bold", loc="left", color="#172B4D")
 
     # =========================================================================
-    # Panel C: Non-Synonymous Amino Acid Substitutions in Irish Isolates
+    # Panel C: Non-Synonymous Amino Acid Substitutions in Query Isolates
     # =========================================================================
     ax_aa = fig.add_subplot(gs[1, 1])
     ax_aa.axis("off")
     ax_aa.set_title("C", fontsize=14, fontweight="bold", loc="left", color="#172B4D", pad=8)
 
-    if len(aa_df) == 0:
-        ax_aa.text(0.5, 0.5, "No non-synonymous amino acid substitutions detected\nrelative to SHAV-EU2 consensus across L, M, or S.", ha="center", va="center", fontsize=10, color="#333333")
+    aa_query_cols = [q for q in query_ids if q in aa_df.columns]
+    if len(aa_df) == 0 or not aa_query_cols:
+        ax_aa.text(
+            0.5,
+            0.5,
+            "No non-synonymous amino acid substitutions detected\nrelative to SHAV-EU2 consensus across L, M, or S.",
+            ha="center",
+            va="center",
+            fontsize=10,
+            color="#333333",
+        )
     else:
         show_df = aa_df.head(18).copy()
         table_data = []
         for _, r in show_df.iterrows():
-            table_data.append([
+            row_vals = [
                 str(r["segment"]),
                 str(int(r["aa_pos_ref"])),
                 str(r["eu2_consensus"]),
-                str(r["NF1180"]),
-                str(r["SB3"]),
-                str(r["SB2"]),
+                *[str(r[q]) for q in aa_query_cols],
                 f"{int(r['eu2_non_consensus_n'])}/{int(r['eu2_total_n'])}",
                 str(r["category"]),
-            ])
-        col_labels = ["Seg", "AA Pos", "EU2 Cons", "NF1180", "SB3", "SB2", "EU2 Alt", "Pattern"]
+            ]
+            table_data.append(row_vals)
+        col_labels = ["Seg", "AA Pos", "EU2 Cons", *aa_query_cols, "EU2 Alt", "Pattern"]
+        q_width = min(0.09, 0.30 / max(1, len(aa_query_cols)))
+        pattern_width = max(0.24, 1.0 - (0.07 + 0.09 + 0.11 + q_width * len(aa_query_cols) + 0.10))
+        col_widths = [0.07, 0.09, 0.11, *[q_width] * len(aa_query_cols), 0.10, pattern_width]
+        query_col_indices = set(range(3, 3 + len(aa_query_cols)))
+
         tbl = ax_aa.table(
             cellText=table_data,
             colLabels=col_labels,
             loc="upper center",
             cellLoc="center",
-            colWidths=[0.07, 0.09, 0.11, 0.09, 0.09, 0.09, 0.10, 0.36],
+            colWidths=col_widths,
         )
         tbl.auto_set_font_size(False)
         tbl.set_fontsize(8.0)
@@ -275,14 +331,25 @@ def plot_fig3(workdir: Path) -> None:
             else:
                 row_vals = table_data[r_i - 1]
                 cons_aa = row_vals[2]
-                if c_i in (3, 4, 5) and row_vals[c_i] != cons_aa:
+                if (
+                    c_i in query_col_indices
+                    and row_vals[c_i] not in NON_SUBSTITUTION_STATES
+                    and row_vals[c_i] != cons_aa
+                ):
                     cell.set_facecolor("#FDEBD0")
                     cell.set_text_props(color="#B34700", fontweight="bold")
                 else:
                     cell.set_facecolor("#FFFFFF" if r_i % 2 == 1 else "#F8FAFC")
                     cell.set_text_props(color="#1F2D3D")
         if len(aa_df) > 18:
-            ax_aa.text(0.0, 0.02, f"Showing top 18 of {len(aa_df)} amino acid sites (full list in results/diagnostics/irish_aa_substitutions.tsv).", fontsize=7.8, color="#555555", transform=ax_aa.transAxes)
+            ax_aa.text(
+                0.0,
+                0.02,
+                f"Showing top 18 of {len(aa_df)} amino acid sites (full list in results/diagnostics/irish_aa_substitutions.tsv).",
+                fontsize=7.8,
+                color="#555555",
+                transform=ax_aa.transAxes,
+            )
 
     for ext in ("png", "eps"):
         out = fig_dir / f"fig3_europe_map_and_snps.{ext}"
