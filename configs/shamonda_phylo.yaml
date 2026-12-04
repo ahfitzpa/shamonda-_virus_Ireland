@@ -1,7 +1,6 @@
 # configs/shamonda_phylo.yaml
 # Configuration for Shamonda virus (Orthobunyavirus schmallenbergense, Simbu serogroup)
-# draft consensus processing, ML + NJ phylogenetics, and ggtree publication figures.
-# Follows conventions from ahfitzpa/conifer_pest_virome (Phase 3).
+# two-tier tripartite QC, ICTV demarcation, ML phylogenetics, and publication figures.
 
 # Irish 2026 complete tripartite query genomes (Waterford & Kildare, Ireland)
 samples:
@@ -38,46 +37,40 @@ tier1_eu2026_representatives:
   - "SHAV_DE_BH68_26"
   - "SHAV_FR_HCL_Cerebellum"
 
-# Explicit segment mapping to mapping-reference accessions
+# Mapping-reference accessions for frame verification and CDS projection
 segments:
   L:
     anchor_accession: "OZ541464.1"
     protein_name: "RdRp (L polymerase)"
     short_product: "RdRp"
-    expected_length_nt: 6818
   M:
     anchor_accession: "OZ541465.1"
     protein_name: "M polyprotein (Gn-NSm-Gc)"
     short_product: "GPC"
-    expected_length_nt: 4292
   S:
     anchor_accession: "OZ541466.1"
     protein_name: "Nucleocapsid (N)"
     short_product: "N"
-    expected_length_nt: 816
 
 qc_thresholds:
-  # Segments below min_called_pct are flagged LOW_COVERAGE_PLACEMENT_ONLY in QC
-  # tables and excluded from primary concatenated/high-confidence claims, while
-  # still placed in supplemental full-S and targeted-window S trees with warnings.
-  min_called_pct: 35.0
-  min_called_nt: 500
-  min_mean_depth: 1.5
-  s_window_flank_nt: 30
+  # Segments meeting both criteria receive COMPLETE_HIGH_CONFIDENCE; otherwise CHECK_QC.
+  min_called_pct: 98.0
+  max_internal_stops: 0
 
 phylogenetics:
   mafft_strategy: "--auto"
-  # Automated trimming; gap threshold fallback ensures N-masked query sites are retained
   trimal_strategy: "-automated1"
+  max_gap_frac_tier2: 0.10
+  ictv_rdrp_aa_threshold: 90.0
   iqtree_model: "MFP"
   ufb_replicates: 1000
   ufb_max_iter: 250
   alrt_replicates: 1000
-  nj_bootstrap: 1000
   min_ufb: 70
   min_alrt: 90
-  outgroup_clade: "Bunyamwera_virus"
-  simbu_outgroup: "Oropouche_virus"
+  seed: 20261120
+  tier1_outgroup: "BUNV_UG_RefSeq"
+  tier2_outgroup: "SHAV_NG_IbAn5550"
 
 # Matched tripartite (L, M, S) reference panel (n = 43 isolates) spanning:
 #  1) 2026 European SHAV-EU2 clade (n = 14): FLI Germany (Wernike et al. Eurosurveillance 2026,

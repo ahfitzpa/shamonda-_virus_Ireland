@@ -453,3 +453,41 @@ def classify_ictv_species(
     if top_nt_hit.get("clade_group") == "SHAV-EU2 (Europe 2026)":
         return "Concordant SHAV-EU2 segment"
     return "Check"
+
+
+def light_gap_filter(in_aln: Path, out_aln: Path, max_gap_frac: float = 0.10) -> int:
+    """Keep alignment columns whose gap fraction is at most max_gap_frac."""
+    recs = read_fasta(in_aln)
+    if not recs:
+        raise ValueError(f"Empty alignment passed to light_gap_filter: {in_aln}")
+    n_seq = len(recs)
+    aln_len = len(recs[0][1])
+    if any(len(s) != aln_len for _, s in recs):
+        raise ValueError(f"Unequal sequence lengths in alignment: {in_aln}")
+    keep = [
+        i for i in range(aln_len)
+        if sum(1 for _, s in recs if s[i] == "-") / n_seq <= max_gap_frac
+    ]
+    filtered = [(h, "".join(s[i] for i in keep)) for h, s in recs]
+    write_records_fasta(out_aln, filtered)
+    return len(keep)
+
+
+IQ_PATTERNS = {
+    "model": r"(?:Best-fit model(?:\s+according\s+to\s+\w+)?|Model of evolution):\s*(\S+)",
+    "n_sites": r"Input data:\s*\d+\s+sequences\s+with\s+(\d+)\s+",
+    "n_taxa": r"Input data:\s*(\d+)\s+sequences",
+    "log_likelihood": r"Log-likelihood of the tree:\s*([-0-9.]+)",
+    "bic": r"Bayesian information criterion \(BIC\) score:\s*([-0-9.]+)",
+    "elapsed_seconds": r"Total wall-clock time used:\s*([0-9.]+)",
+}
+
+
+def parse_iqtree_report(iqtree_path: Path) -> dict[str, str]:
+    """Parse summary metrics from an IQ-TREE 2 `.iqtree` report file."""
+    txt = iqtree_path.read_text(encoding="utf-8", errors="ignore")
+    metrics: dict[str, str] = {}
+    for key, pat in IQ_PATTERNS.items():
+        m = re.search(pat, txt, re.MULTILINE | re.IGNORECASE)
+        metrics[key] = m.group(1) if m else "NA"
+    return metrics
