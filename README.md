@@ -1,66 +1,65 @@
-# Shamonda Virus Ireland 2026 — Two-Tier Tripartite Phylogenetic Workflow
+# Shamonda Virus Ireland 2026
 
-Snakemake workflow for quality control, coding-sequence extraction, ICTV species demarcation and two-tier phylogenetic analysis of three 2026 Irish bovine Shamonda virus (SHAV) genomes (`NF1180`, `SB2` and `SB3`) from Waterford and Kildare on UCD Sonic HPC.
+This repository holds a Snakemake workflow to perform quality control, coding sequence extraction, ICTV species demarcation and two-tier phylogenetic analysis of three Irish bovine Shamonda virus (SHAV) genome sequences from 2026 (`NF1180`, `SB2` and `SB3`), isolated from cattle in Waterford and Kildare. The workflow is run on the UCD Sonic HPC cluster or locally in isolated Conda environments.
 
 ## Workflow Overview
 
-Within the Simbu serogroup (*Orthobunyavirus schmallenbergense* complex), inter-lineage reassortment is documented in Schmallenberg virus, which pairs Shamonda-like L and S segments with a Sathuperi-like M segment. This workflow evaluates all three segments independently at the amino acid level before resolving fine-scale nucleotide relationships across 2026 European detections:
+Reassortment of segmental genomes has been observed in the Simbu serogroup (*Orthobunyavirus schmallenbergense* complex) in Schmallenberg virus, in which a reassortant genome consists of Shamonda-like L and S segments with a Sathuperi-like M segment. The individual segments have been independently assessed for amino acid sequences, and nucleotide relationships among 2026 European detections have been studied.
 
-1. **Irish genome processing (`scripts/01_process_irish_genomes.py`):** Aligns each segment of `NF1180`, `SB2` and `SB3` against the 2026 German mapping reference (`2026BVD09793`; `OZ541464.1`, `OZ541465.1` and `OZ541466.1`), projects primary coding sequences (CDS), masks gapped sites as `N` and checks completeness (≥98.0% called bases and zero internal stop codons).
-2. **Dataset construction (`scripts/02_prepare_datasets.py`):** Retrieves and caches 43 NCBI GenBank reference isolates and partitions the 46-isolate panel into Tier 1 (n = 22 taxa, translated amino acids across the Simbu serogroup) and Tier 2 (n = 34 taxa, nucleotide CDS across 2026 European SHAV-EU1/SHAV-EU2 and historical SHAV isolates).
-3. **Alignment, trimming and diagnostics (`scripts/03_align_and_trim.py`):** Aligns sequences with MAFFT v7.525 (`--auto`), trims Tier 1 amino acid alignments with trimAl v1.5.0 (`-automated1`), filters Tier 2 nucleotide alignments to sites with ≤10% gaps and concatenates L, M and S into a ~11.9 kb supermatrix (`tier2_LMS`). Pairwise nucleotide and amino acid identities, ICTV L-RdRp demarcation (90.0% amino acid threshold), 2026 European pairwise SNP distances (all 31 EU-2026 and Irish isolates) and non-synonymous Irish amino acid substitutions are written to `results/`.
-4. **Maximum-likelihood inference (`scripts/04_run_iqtree_and_summary.py`):** Infers trees with IQ-TREE v2.3.0 (`-m MFP -B 1000 -alrt 1000 --seed 20261120`), using an edge-linked partitioned model (`-p`) for `tier2_LMS`. Tier 1 trees are rooted on Bunyamwera virus (`BUNV_UG_RefSeq`) and Tier 2 trees on the 1965 Nigerian SHAV prototype (`Ib-An-5550`).
-5. **Visualisation (`scripts/05_plot_phylogenies.R`, `scripts/06_plot_map_and_snps.py`):** Generates three figures in `figures/` (PNG and EPS): broad Simbu L, M and S amino acid trees (Figure 1), the 31-taxon 2026 European concatenated tree and 17-taxon SHAV-EU2 subtree (Figure 2) and the European distribution map, SHAV-EU2 SNP matrix and Irish amino acid substitution table (Figure 3).
+The first step consisted of aligning sequences from isolates `NF1180`, `SB2` and `SB3` with the 2026 German mapping reference (`2026BVD09793`; `OZ541464.1`, `OZ541465.1` and `OZ541466.1`) in order to project coding regions, mask gapped sites with Ns and to check for completeness (≥98.0% called bases and zero internal stop codons). A matched set of 43 reference isolates is then obtained from NCBI GenBank and locally cached. The 46-isolate dataset is then split into a Tier 1 set of 22 taxa (translated amino acid sequences of the Simbu serogroup) and a Tier 2 set of 34 taxa (nucleotide coding sequences of 2026 European SHAV-EU1 and SHAV-EU2 isolates and historical SHAV isolates).
+
+Sequences were aligned with MAFFT v7.525 (`--auto`). Tier 1 amino acid sequences were trimmed with trimAl v1.5.0 (`-automated1`) and Tier 2 nucleotide sequences were filtered to include only sites with ≤10% gaps and concatenated into a supermatrix of approximately 11.9 kb (`tier2_LMS`). Pairwise nucleotide identity and pairwise amino acid identity, ICTV L-RdRp demarcation at the 90.0% amino acid identity threshold, SHAV-EU2 pairwise SNP distance and non-synonymous amino acid substitution in Irish isolates are saved to the folder `results/`.
+
+Maximum likelihood trees were generated with IQ-TREE v2.3.0 with ModelFinder (`-m MFP`), 1,000 ultrafast bootstrap replicates (UFBoot) and 1,000 SH-aLRT replicates, and an edge-linked partitioned model (`-p`) on `tier2_LMS`. Tier 1 trees are rooted to Bunyamwera virus (`BUNV_UG_RefSeq`), and Tier 2 trees are rooted to the 1965 Nigerian SHAV prototype (`Ib-An-5550`). Three figures are saved in PNG and EPS format: broad Simbu L, M and S amino acid trees (Figure 1), the European phylogeny with 31 taxa and SHAV-EU2 with 17 taxa (Figure 2), and the SHAV-EU2 map of European distribution, SNP heatmap and amino acid substitution table for the Irish samples (Figure 3).
 
 ## Directory Layout
 
 ```text
 shamonda-_virus_Ireland/
-├── Snakefile                            # Main Snakemake workflow
-├── submit_sonic.sh                      # SLURM batch launcher for UCD Sonic
-├── run_local.sh                         # Single-node Snakemake runner (without SLURM)
+├── Snakefile
+├── submit_sonic.sh
+├── run_local.sh
+├── pyproject.toml
 ├── configs/
-│   └── shamonda_phylo.yaml              # QC thresholds, tree settings and reference panel
+│   └── shamonda_phylo.yaml
 ├── data/
-│   └── europe_countries_50m.geojson     # European country boundaries for Figure 3A
+│   └── europe_countries_50m.geojson
 ├── envs/
-│   ├── env_phylo.yaml                   # MAFFT, trimAl, IQ-TREE 2, Python, matplotlib
-│   └── env_ggtree.yaml                  # R, ggtree, ape, patchwork, ggnewscale
-└── scripts/
-    ├── shamonda_utils.py                # Shared FASTA/TSV I/O, GenBank cache, ORF and ICTV helpers
-    ├── 01_process_irish_genomes.py      # Strand normalisation, QC and CDS/AA extraction
-    ├── 02_prepare_datasets.py           # Tier 1 and Tier 2 dataset builder
-    ├── 03_align_and_trim.py             # MAFFT, trimAl, supermatrix, %ID, SNPs and AA subs
-    ├── 04_run_iqtree_and_summary.py     # IQ-TREE 2 inference and SH-aLRT/UFBoot summary
-    ├── 05_plot_phylogenies.R            # Figures 1 and 2 (ggtree)
-    └── 06_plot_map_and_snps.py          # Figure 3 (map, SNP heatmap and AA table)
+│   ├── env_phylo.yaml
+│   └── env_ggtree.yaml
+├── scripts/
+│   ├── shamonda_utils.py
+│   ├── 01_process_irish_genomes.py
+│   ├── 02_prepare_datasets.py
+│   ├── 03_align_and_trim.py
+│   ├── 04_run_iqtree_and_summary.py
+│   ├── 05_plot_phylogenies.R
+│   └── 06_plot_map_and_snps.py
+└── tests/
+    └── test_workflow_helpers.py
 ```
 
-## Quick Start on UCD Sonic
+## Running the Workflow
 
-Place the input FASTA files (`NF1180.fasta`, `SB2.fasta` and `SB3.fasta`) in `data/`, then run:
+Input FASTA files (`NF1180.fasta`, `SB2.fasta` and `SB3.fasta`) are excluded with `.gitignore` and should be put into `data/` before the pipeline is run. On HPC systems with compute nodes that do not have outbound HTTPS access to NCBI, the GenBank cache must be pre-populated on the login node once and the SLURM job submitted with `sbatch`.
 
 ```bash
 git clone git@github.com:ahfitzpa/shamonda-_virus_Ireland.git
 cd shamonda-_virus_Ireland
-sbatch submit_sonic.sh
-```
-
-For single-node execution without SLURM:
-
-```bash
-THREADS=4 ./run_local.sh
-```
-
-If compute nodes lack outbound HTTPS access to NCBI, pre-populate the GenBank cache once on a login node before `sbatch`:
-
-```bash
 snakemake -s Snakefile --cores 2 --use-conda --conda-prefix .snakemake/conda results/phylo/isolates_metadata.tsv
 sbatch submit_sonic.sh
 ```
 
-## Key Outputs
+## Outputs
 
-- **QC and demarcation tables (`results/`):** `results/qc/irish_genome_qc.tsv`, `results/demarcation/pairwise_identity_all_segments.tsv` and `results/demarcation/ictv_demarcation_summary.tsv`.
-- **Diagnostics and phylogenies (`results/`):** `results/diagnostics/eu2026_pairwise_snps.tsv`, `results/diagnostics/irish_aa_substitutions.tsv` and `results/phylo/phylo_summary_all.tsv`.
-- **Figures (`figures/`, PNG at 300 dpi and vector EPS):** `fig1_simbu_species_and_segments`, `fig2_eu2026_highres_phylogeny` and `fig3_europe_map_and_snps`.
+```text
+results/qc/irish_genome_qc.tsv
+results/demarcation/pairwise_identity_all_segments.tsv
+results/demarcation/ictv_demarcation_summary.tsv
+results/diagnostics/eu2026_pairwise_snps.tsv
+results/diagnostics/irish_aa_substitutions.tsv
+results/phylo/phylo_summary_all.tsv
+figures/fig1_simbu_species_and_segments.{png,eps}
+figures/fig2_eu2026_highres_phylogeny.{png,eps}
+figures/fig3_europe_map_and_snps.{png,eps}
+```
