@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import csv
 import io
-import re
 import sys
 from pathlib import Path
 
@@ -13,31 +12,7 @@ import yaml
 from Bio import SeqIO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from importlib import import_module
-
-legacy_step1 = import_module("01_process_shamonda_drafts")
-legacy_step2 = import_module("02_fetch_simbu_refs")
-
-
-def safe_id(text: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]+", "_", (text or "").strip()).strip("_") or "NA"
-
-
-def write_records_fasta(path: Path, records: list[tuple[str, str]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        for hdr, seq in records:
-            fh.write(f">{hdr}\n")
-            for i in range(0, len(seq), 70):
-                fh.write(seq[i : i + 70] + "\n")
-
-
-def write_tsv(path: Path, rows: list[dict[str, object]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()), delimiter="\t")
-        w.writeheader()
-        w.writerows(rows)
+import shamonda_utils as utils
 
 
 def main() -> int:
@@ -70,16 +45,15 @@ def main() -> int:
     t2_nt: dict[str, list[tuple[str, str]]] = {"L": [], "M": [], "S": []}
     t2_meta: dict[str, list[dict[str, object]]] = {"L": [], "M": [], "S": []}
 
-    isolate_rows = []
+    isolate_rows: list[dict[str, object]] = []
 
-    # 1. Add the 3 Irish 2026 query isolates
     for scfg in cfg["samples"]:
-        sid = safe_id(scfg["sample_id"])
+        sid = utils.safe_id(scfg["sample_id"])
         for seg in ("L", "M", "S"):
-            _, q_nt = legacy_step2.read_single_fasta(proc_dir / f"{sid}_{seg}.cds.nt.fasta")
-            _, q_aa = legacy_step2.read_single_fasta(proc_dir / f"{sid}_{seg}.aa.fasta")
+            _, q_nt = utils.read_single_fasta(proc_dir / f"{sid}_{seg}.cds.nt.fasta")
+            _, q_aa = utils.read_single_fasta(proc_dir / f"{sid}_{seg}.aa.fasta")
             q_qc = qc_map[(sid, seg)]
-            meta_row = {
+            meta_row: dict[str, object] = {
                 "taxon_id": sid,
                 "isolate_key": sid,
                 "segment": seg,
@@ -92,12 +66,12 @@ def main() -> int:
                 "region": scfg.get("region", "Waterford / Kildare"),
                 "year": str(scfg.get("year", "2026")),
                 "host_raw": scfg.get("host", "Bos taurus"),
-                "host_group": legacy_step2.categorize_host(scfg.get("host", "Bos taurus")),
+                "host_group": utils.categorize_host(scfg.get("host", "Bos taurus")),
                 "cds_length_nt": len(q_nt),
                 "protein_length_aa": len(q_aa),
                 "called_pct": q_qc["called_pct"],
                 "qc_status": q_qc["qc_status"],
-                "display_label": f"{sid} (Ireland, 2026)",
+                "display_label": scfg.get("display_name") or f"{sid} ({scfg.get('country', 'Ireland')}, {scfg.get('year', '2026')})",
             }
             all_nt[seg].append((sid, q_nt))
             all_aa[seg].append((sid, q_aa))
@@ -118,15 +92,15 @@ def main() -> int:
             "country": scfg.get("country", "Ireland"),
             "region": scfg.get("region", "Waterford / Kildare"),
             "year": str(scfg.get("year", "2026")),
-            "host_group": legacy_step2.categorize_host(scfg.get("host", "Bos taurus")),
+            "host_group": utils.categorize_host(scfg.get("host", "Bos taurus")),
             "acc_L": f"{sid}_L",
             "acc_M": f"{sid}_M",
             "acc_S": f"{sid}_S",
         })
 
-    # 2. Load cached NCBI references and partition into Tier 1 (Simbu) & Tier 2 (EU-2026 + Historical SHAV)
+    # Load cached NCBI references and partition into Tier 1 (Simbu) & Tier 2 (EU-2026 + Historical SHAV)
     for entry in cfg["reference_panel"]:
-        ikey = safe_id(entry["isolate_key"])
+        ikey = utils.safe_id(entry["isolate_key"])
         clade = entry["clade_group"]
         is_eu2026 = clade in {"SHAV-EU2 (Europe 2026)", "SHAV-EU1 (Europe 2026)"}
         is_hist_shav = clade == "Shamonda (Historical)"
@@ -138,19 +112,21 @@ def main() -> int:
             "Mapping_Ref" if entry.get("is_mapping_ref")
             else ("Outgroup" if entry.get("is_outgroup") else "Reference")
         )
-        parsed_meta_any = {}
+        parsed_meta_any: dict[str, str] = {}
         for seg in ("L", "M", "S"):
             acc = entry["accessions"][seg]
-            gb_txt = legacy_step1.fetch_genbank_cached(acc, cache_dir)
+            gb_txt = utils.fetch_genbank_cached(acc, cache_dir)
             rec = SeqIO.read(io.StringIO(gb_txt), "genbank")
             min_aa = 140 if seg == "S" else (850 if seg == "M" else 1400)
-            norm_nt, s0, e0, aa_seq = legacy_step1.find_primary_cds(str(rec.seq), rec, min_aa=min_aa)
+            norm_nt, s0, e0, aa_seq = utils.find_primary_cds(str(rec.seq), rec, min_aa=min_aa)
             cds_nt = norm_nt[s0:e0]
-            gmeta = legacy_step2.parse_gb_metadata(rec, entry)
-            parsed_meta_any = gmeta
+            gmeta = utils.parse_gb_metadata(rec, entry)
+            for k, v in gmeta.items():
+                if v and v not in {"Unknown", "NA"}:
+                    parsed_meta_any.setdefault(k, v)
 
             disp = f"{entry['virus']} | {entry['isolate']} ({gmeta['country']}, {gmeta['year']})"
-            meta_row = {
+            ref_meta_row: dict[str, object] = {
                 "taxon_id": ikey,
                 "isolate_key": ikey,
                 "segment": seg,
@@ -163,7 +139,7 @@ def main() -> int:
                 "region": gmeta["country"],
                 "year": gmeta["year"],
                 "host_raw": gmeta["host"],
-                "host_group": legacy_step2.categorize_host(gmeta["host"]),
+                "host_group": utils.categorize_host(gmeta["host"]),
                 "cds_length_nt": len(cds_nt),
                 "protein_length_aa": len(aa_seq),
                 "called_pct": 100.0,
@@ -172,14 +148,14 @@ def main() -> int:
             }
             all_nt[seg].append((ikey, cds_nt))
             all_aa[seg].append((ikey, aa_seq))
-            all_meta[seg].append(meta_row)
+            all_meta[seg].append(ref_meta_row)
 
             if in_tier1:
                 t1_aa[seg].append((ikey, aa_seq))
-                t1_meta[seg].append(meta_row)
+                t1_meta[seg].append(ref_meta_row)
             if in_tier2:
                 t2_nt[seg].append((ikey, cds_nt))
-                t2_meta[seg].append(meta_row)
+                t2_meta[seg].append(ref_meta_row)
 
         isolate_rows.append({
             "isolate_key": ikey,
@@ -190,28 +166,27 @@ def main() -> int:
             "country": parsed_meta_any.get("country", entry["country"]),
             "region": parsed_meta_any.get("country", entry["country"]),
             "year": parsed_meta_any.get("year", entry["year"]),
-            "host_group": legacy_step2.categorize_host(parsed_meta_any.get("host", entry["host"])),
+            "host_group": utils.categorize_host(parsed_meta_any.get("host", entry["host"])),
             "acc_L": entry["accessions"]["L"],
             "acc_M": entry["accessions"]["M"],
             "acc_S": entry["accessions"]["S"],
         })
 
-    # Write all outputs
     for seg in ("L", "M", "S"):
         d_all = phylo_dir / f"all_{seg}"
-        write_records_fasta(d_all / "combined.cds.nt.fasta", all_nt[seg])
-        write_records_fasta(d_all / "combined.aa.fasta", all_aa[seg])
-        write_tsv(d_all / "taxa_metadata.tsv", all_meta[seg])
+        utils.write_records_fasta(d_all / "combined.cds.nt.fasta", all_nt[seg])
+        utils.write_records_fasta(d_all / "combined.aa.fasta", all_aa[seg])
+        utils.write_tsv(d_all / "taxa_metadata.tsv", all_meta[seg])
 
         d_t1 = phylo_dir / f"tier1_{seg}"
-        write_records_fasta(d_t1 / "combined.aa.fasta", t1_aa[seg])
-        write_tsv(d_t1 / "taxa_metadata.tsv", t1_meta[seg])
+        utils.write_records_fasta(d_t1 / "combined.aa.fasta", t1_aa[seg])
+        utils.write_tsv(d_t1 / "taxa_metadata.tsv", t1_meta[seg])
 
         d_t2 = phylo_dir / f"tier2_{seg}"
-        write_records_fasta(d_t2 / "combined.cds.nt.fasta", t2_nt[seg])
-        write_tsv(d_t2 / "taxa_metadata.tsv", t2_meta[seg])
+        utils.write_records_fasta(d_t2 / "combined.cds.nt.fasta", t2_nt[seg])
+        utils.write_tsv(d_t2 / "taxa_metadata.tsv", t2_meta[seg])
 
-    write_tsv(phylo_dir / "isolates_metadata.tsv", isolate_rows)
+    utils.write_tsv(phylo_dir / "isolates_metadata.tsv", isolate_rows)
     print(
         f"Prepared datasets: all={len(isolate_rows)}, tier1={len(t1_aa['L'])}, tier2={len(t2_nt['L'])}",
         file=sys.stderr,

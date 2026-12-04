@@ -12,36 +12,19 @@ import yaml
 from Bio import SeqIO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from importlib import import_module
-
-legacy_step1 = import_module("01_process_shamonda_drafts")
+import shamonda_utils as utils
 
 
 def write_fasta(path: Path, header: str, seq: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(f">{header}\n")
-        for i in range(0, len(seq), 70):
-            fh.write(seq[i : i + 70] + "\n")
+    utils.write_fasta(path, header, seq)
 
 
 def project_to_anchor_cds(
     query_seq: str, anchor_norm: str, s0: int, e0: int
 ) -> tuple[str, str, int]:
     """Align complete/near-complete query segment to positive-sense anchor and extract exact CDS."""
-    aln_q, aln_r = legacy_step1.align_draft_to_anchor(query_seq, anchor_norm)
-    cds_chars: list[str] = []
-    ref_pos = 0
-    for q_ch, r_ch in zip(aln_q, aln_r):
-        if r_ch != "-":
-            if s0 <= ref_pos < e0:
-                cds_chars.append("N" if q_ch == "-" else q_ch)
-            ref_pos += 1
-    cds_nt = "".join(cds_chars)
-    trim_rem = len(cds_nt) % 3
-    if trim_rem:
-        cds_nt = cds_nt[:-trim_rem]
-    aa_seq, internal_stops = legacy_step1.translate_ambiguous_cds(cds_nt)
+    aln_q, aln_r = utils.align_draft_to_anchor(query_seq, anchor_norm)
+    cds_nt, aa_seq, internal_stops, _ = utils.project_aligned_cds(aln_q, aln_r, s0, e0)
     return cds_nt, aa_seq, internal_stops
 
 
@@ -63,16 +46,16 @@ def main() -> int:
     anchors: dict[str, tuple[str, int, int, str]] = {}
     for seg in ("L", "M", "S"):
         acc = cfg["segments"][seg]["anchor_accession"]
-        gb_txt = legacy_step1.fetch_genbank_cached(acc, cache_dir)
+        gb_txt = utils.fetch_genbank_cached(acc, cache_dir)
         rec = SeqIO.read(io.StringIO(gb_txt), "genbank")
         min_aa = 140 if seg == "S" else (850 if seg == "M" else 1400)
-        anchors[seg] = legacy_step1.find_primary_cds(str(rec.seq), rec, min_aa=min_aa)
+        anchors[seg] = utils.find_primary_cds(str(rec.seq), rec, min_aa=min_aa)
 
     qc_rows = []
     for scfg in cfg["samples"]:
         sid = scfg["sample_id"]
         fa_path = workdir / scfg["fasta"]
-        recs = dict(legacy_step1.parse_resilient_fasta(fa_path))
+        recs = dict(utils.parse_resilient_fasta(fa_path))
 
         for seg in ("L", "M", "S"):
             hdr = scfg["segment_headers"][seg]
