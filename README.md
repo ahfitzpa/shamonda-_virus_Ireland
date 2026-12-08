@@ -1,6 +1,6 @@
 # Shamonda Virus Ireland 2026
 
-This repository holds a Snakemake workflow to perform quality control, coding sequence extraction, ICTV species demarcation and two-tier phylogenetic analysis of three Irish bovine Shamonda virus (SHAV) genome sequences from 2026 (`NF1180`, `SB2` and `SB3`), isolated from cattle in Waterford and Kildare. The workflow is run on the UCD Sonic HPC cluster or locally in isolated Conda environments.
+This repository holds a Snakemake workflow to perform quality control, coding sequence extraction, ICTV species demarcation and two-tier phylogenetic analysis of three Irish bovine Shamonda virus (SHAV) genome sequences from 2026 (`Farm_1`, `Farm_2A` and `Farm_2B`), isolated from cattle in Waterford and Kildare. The workflow is run on the UCD Sonic HPC cluster or locally in isolated Conda environments.
 
 ## Workflow Overview
 
