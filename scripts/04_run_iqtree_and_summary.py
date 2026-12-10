@@ -28,10 +28,6 @@ def find_iqtree_bin() -> str:
     raise FileNotFoundError("Neither 'iqtree2' nor 'iqtree' found on PATH.")
 
 
-def parse_iqtree_report(iqtree_path: Path) -> dict[str, str]:
-    return utils.parse_iqtree_report(iqtree_path)
-
-
 def summarise_tree(
     dataset: str,
     moltype: str,
@@ -137,7 +133,7 @@ def main() -> int:
             subprocess.run(cmd, stdout=log_fh, stderr=subprocess.STDOUT, check=True)
 
         shutil.copyfile(str(prefix) + ".treefile", tree_out)
-        metrics = parse_iqtree_report(Path(str(prefix) + ".iqtree"))
+        metrics = utils.parse_iqtree_report(Path(str(prefix) + ".iqtree"))
         row = summarise_tree(ds, mol, tree_out, metrics, min_alrt, min_ufb, outgroup)
         summaries.append(row)
         print(

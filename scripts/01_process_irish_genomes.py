@@ -37,20 +37,25 @@ QC_FIELDNAMES = [
 def project_to_anchor_cds(
     query_seq: str, anchor_norm: str, s0: int, e0: int
 ) -> tuple[str, str, int, int, str]:
-    """Normalize strand against positive-sense anchor and project exact primary CDS."""
+    """Normalise strand against positive-sense anchor and project primary CDS."""
     aln_fwd_q, aln_fwd_r = utils.align_draft_to_anchor(query_seq, anchor_norm)
     fwd_matches = sum(1 for q, r in zip(aln_fwd_q, aln_fwd_r, strict=True) if q in "ACGT" and q == r)
+    fwd_called = sum(1 for q in aln_fwd_q if q in "ACGT")
 
-    rc_query = utils.reverse_complement(query_seq)
-    aln_rev_q, aln_rev_r = utils.align_draft_to_anchor(rc_query, anchor_norm)
-    rev_matches = sum(1 for q, r in zip(aln_rev_q, aln_rev_r, strict=True) if q in "ACGT" and q == r)
-
-    if rev_matches > fwd_matches:
-        aln_q, aln_r = aln_rev_q, aln_rev_r
-        orientation = "reverse_complemented_to_cRNA"
-    else:
+    if fwd_called > 0 and (fwd_matches / fwd_called) > 0.80:
         aln_q, aln_r = aln_fwd_q, aln_fwd_r
         orientation = "positive_cRNA"
+    else:
+        rc_query = utils.reverse_complement(query_seq)
+        aln_rev_q, aln_rev_r = utils.align_draft_to_anchor(rc_query, anchor_norm)
+        rev_matches = sum(1 for q, r in zip(aln_rev_q, aln_rev_r, strict=True) if q in "ACGT" and q == r)
+
+        if rev_matches > fwd_matches:
+            aln_q, aln_r = aln_rev_q, aln_rev_r
+            orientation = "reverse_complemented_to_cRNA"
+        else:
+            aln_q, aln_r = aln_fwd_q, aln_fwd_r
+            orientation = "positive_cRNA"
 
     cds_nt, aa_seq, internal_stops, insertions = utils.project_aligned_cds(aln_q, aln_r, s0, e0)
     return cds_nt, aa_seq, internal_stops, insertions, orientation
@@ -85,9 +90,13 @@ def main() -> int:
 
     qc_rows: list[dict[str, object]] = []
     for scfg in cfg["samples"]:
-        sid = scfg["sample_id"]
+        sid = utils.safe_id(scfg["sample_id"])
         fa_path = workdir / scfg["fasta"]
-        recs = dict(utils.parse_resilient_fasta(fa_path))
+        recs: dict[str, str] = {}
+        for rec_hdr, rec_seq in utils.parse_resilient_fasta(fa_path):
+            if rec_hdr in recs:
+                raise ValueError(f"Duplicate FASTA header '{rec_hdr}' in {fa_path}")
+            recs[rec_hdr] = rec_seq
 
         for seg in ("L", "M", "S"):
             hdr = scfg["segment_headers"][seg]

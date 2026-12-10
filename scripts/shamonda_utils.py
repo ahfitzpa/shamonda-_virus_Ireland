@@ -42,7 +42,7 @@ _STANDARD_CODON_TABLE: dict[str, str] = {
 
 
 def safe_id(text: str) -> str:
-    """Sanitize an identifier for FASTA headers and tree labels."""
+    """Sanitise an identifier for FASTA headers and tree labels."""
     return re.sub(r"[^A-Za-z0-9._-]+", "_", (text or "").strip()).strip("_") or "NA"
 
 
@@ -51,8 +51,7 @@ def reverse_complement(seq: str) -> str:
     return seq.translate(_COMPLEMENT_TABLE)[::-1]
 
 
-def parse_resilient_fasta(path: Path) -> list[tuple[str, str]]:
-    """Parse FASTA, tolerating a missing '>' on the first non-empty header line."""
+def _parse_fasta(path: Path, *, allow_bare_header: bool) -> list[tuple[str, str]]:
     records: list[tuple[str, str]] = []
     header: str | None = None
     chunks: list[str] = []
@@ -70,7 +69,7 @@ def parse_resilient_fasta(path: Path) -> list[tuple[str, str]]:
                     records.append((header, "".join(chunks).upper()))
                 header = line[1:].strip().split()[0]
                 chunks = []
-            elif is_first_line and header is None and set(line.upper()) - IUPAC_NT:
+            elif allow_bare_header and is_first_line and header is None and set(line.upper()) - IUPAC_NT:
                 # First non-empty line is a bare identifier without leading '>'
                 header = line.split()[0]
                 chunks = []
@@ -83,26 +82,14 @@ def parse_resilient_fasta(path: Path) -> list[tuple[str, str]]:
     return records
 
 
+def parse_resilient_fasta(path: Path) -> list[tuple[str, str]]:
+    """Parse FASTA, tolerating a missing '>' on the first non-empty header line."""
+    return _parse_fasta(path, allow_bare_header=True)
+
+
 def read_fasta(path: Path) -> list[tuple[str, str]]:
     """Read a standard FASTA file into (header_id, UPPER_SEQ) tuples."""
-    records: list[tuple[str, str]] = []
-    hdr: str | None = None
-    chunks: list[str] = []
-    with open(path, encoding="utf-8", errors="ignore") as fh:
-        for line in fh:
-            s = line.strip()
-            if not s:
-                continue
-            if s.startswith(">"):
-                if hdr is not None:
-                    records.append((hdr, "".join(chunks).upper()))
-                hdr = s[1:].split()[0]
-                chunks = []
-            else:
-                chunks.append(s)
-    if hdr is not None:
-        records.append((hdr, "".join(chunks).upper()))
-    return records
+    return _parse_fasta(path, allow_bare_header=False)
 
 
 def read_single_fasta(path: Path) -> tuple[str, str]:
@@ -226,7 +213,7 @@ def find_primary_cds(seq_str: str, rec: Any, min_aa: int = 150) -> tuple[str, in
     Uses GenBank CDS annotations if present and sufficiently long (honouring
     `codon_start` on 5'-partial records and skipping overlapping S-segment NSs);
     otherwise scans all 6 reading frames for the longest primary Orthobunyavirus
-    ORF and normalizes to positive sense.
+    ORF and normalises to positive sense.
     """
     seq_upper = seq_str.upper()
 
@@ -302,17 +289,38 @@ def find_primary_cds(seq_str: str, rec: Any, min_aa: int = 150) -> tuple[str, in
     return norm_seq, s0, e0, aa
 
 
+def restore_aligned_iupac(aligned_clean: str, original_seq: str) -> str:
+    """Restore original IUPAC ambiguity codes onto non-gap positions of an alignment."""
+    orig_iter = iter(original_seq)
+    restored: list[str] = []
+    for ch in aligned_clean:
+        if ch == "-":
+            restored.append("-")
+        else:
+            try:
+                restored.append(next(orig_iter))
+            except StopIteration as exc:
+                raise ValueError("Aligned sequence has more bases than original sequence") from exc
+    if next(orig_iter, None) is not None:
+        raise ValueError("Original sequence has unaligned trailing bases")
+    return "".join(restored)
+
+
 def align_draft_to_anchor(draft_seq: str, anchor_seq: str) -> tuple[str, str]:
     """Global alignment of a query sequence to its mapping-reference segment.
 
     Gives 'N' zero mismatch penalty against ACGT so N-masked tracts stay
-    co-linear with the reference rather than opening artificial gaps.
+    co-linear with the reference rather than opening artificial gaps, while
+    preserving non-N IUPAC ambiguity codes in the returned alignment.
     """
-    if len(draft_seq) == len(anchor_seq):
-        matches = sum(1 for d, r in zip(draft_seq, anchor_seq, strict=True) if d != "N" and d == r)
-        called = sum(1 for d in draft_seq if d in "ACGT")
+    draft_upper = re.sub(r"[\s-]+", "", draft_seq.upper())
+    anchor_upper = re.sub(r"[\s-]+", "", anchor_seq.upper())
+
+    if len(draft_upper) == len(anchor_upper):
+        matches = sum(1 for d, r in zip(draft_upper, anchor_upper, strict=True) if d != "N" and d == r)
+        called = sum(1 for d in draft_upper if d in "ACGT")
         if called > 0 and matches / called > 0.90:
-            return draft_seq, anchor_seq
+            return draft_upper, anchor_upper
 
     import numpy as np
     from Bio import Align
@@ -330,10 +338,10 @@ def align_draft_to_anchor(draft_seq: str, anchor_seq: str) -> tuple[str, str]:
     aligner.open_gap_score = -6.0
     aligner.extend_gap_score = -1.5
 
-    d_clean = "".join(c if c in "ACGTN" else "N" for c in draft_seq)
-    r_clean = "".join(c if c in "ACGTN" else "N" for c in anchor_seq)
+    d_clean = "".join(c if c in "ACGTN" else "N" for c in draft_upper)
+    r_clean = "".join(c if c in "ACGTN" else "N" for c in anchor_upper)
     aln = aligner.align(d_clean, r_clean)[0]
-    return aln[0], aln[1]
+    return restore_aligned_iupac(aln[0], draft_upper), restore_aligned_iupac(aln[1], anchor_upper)
 
 
 def project_aligned_cds(
@@ -400,7 +408,7 @@ def parse_gb_metadata(rec: Any, fallback: Mapping[str, Any]) -> dict[str, str]:
 
 
 def categorize_host(host_raw: str) -> str:
-    """Map raw host strings to standardized plotting categories."""
+    """Map raw host strings to standardised plotting categories."""
     h = (host_raw or "").lower()
     if any(k in h for k in ["bos ", "cattle", "bovine", "calf", "cow", "bubalus", "buffalo"]):
         return "Bovine / Buffalo"
@@ -468,6 +476,10 @@ def light_gap_filter(in_aln: Path, out_aln: Path, max_gap_frac: float = 0.10) ->
         i for i in range(aln_len)
         if sum(1 for _, s in recs if s[i] == "-") / n_seq <= max_gap_frac
     ]
+    if not keep:
+        raise ValueError(
+            f"No alignment columns retained at max_gap_frac={max_gap_frac} in {in_aln}"
+        )
     filtered = [(h, "".join(s[i] for i in keep)) for h, s in recs]
     write_records_fasta(out_aln, filtered)
     return len(keep)

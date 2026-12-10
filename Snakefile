@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 
 # =============================================================================
 # Shamonda Virus Ireland 2026: Two-Tier Tripartite Phylogenetic Workflow
@@ -19,8 +20,11 @@ import json
 
 configfile: "configs/shamonda_phylo.yaml"
 
-CONFIG_FILE = workflow.configfiles[0] if workflow.configfiles else "configs/shamonda_phylo.yaml"
-SAMPLES = [s["sample_id"] for s in config["samples"]]
+CONFIG_FILE = workflow.configfiles[-1] if workflow.configfiles else "configs/shamonda_phylo.yaml"
+SAMPLES = [
+    re.sub(r"[^A-Za-z0-9._-]+", "_", str(s["sample_id"]).strip()).strip("_") or "NA"
+    for s in config["samples"]
+]
 SAMPLE_FASTAS = [s["fasta"] for s in config["samples"]]
 
 PANEL_HASH = hashlib.md5(

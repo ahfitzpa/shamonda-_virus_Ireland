@@ -11,7 +11,12 @@
 
 # SLURM batch launcher for UCD Sonic HPC
 set -euo pipefail
-cd "${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -n "${SLURM_SUBMIT_DIR:-}" && -f "${SLURM_SUBMIT_DIR}/Snakefile" ]]; then
+  cd "$SLURM_SUBMIT_DIR"
+else
+  cd "$SCRIPT_DIR"
+fi
 mkdir -p logs
 
 # Prevent login/base Python packages from shadowing Snakemake Conda environments
@@ -75,7 +80,8 @@ echo "[SLURM INFO] Running Shamonda virus Ireland 2026 phylogenetic & ICTV demar
 snakemake -s Snakefile "${SNAKE_OPTS[@]}" "$@"
 
 if [[ -f results/phylo/isolates_metadata.tsv ]]; then
-  echo "[SLURM INFO] Isolates processed (incl. header): $(wc -l < results/phylo/isolates_metadata.tsv)"
+  n_isolates=$(( $(wc -l < results/phylo/isolates_metadata.tsv) - 1 ))
+  echo "[SLURM INFO] Isolates processed: ${n_isolates}"
 fi
 
 echo "[SLURM INFO] Workflow complete. Figures: figures/fig{1,2,3}_*.{png,eps}"

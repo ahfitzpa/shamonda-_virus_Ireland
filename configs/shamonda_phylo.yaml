@@ -1,33 +1,33 @@
 # configs/shamonda_phylo.yaml
 # Configuration for Shamonda virus (Orthobunyavirus schmallenbergense, Simbu serogroup)
-# two-tier tripartite QC, ICTV demarcation, ML phylogenetics, and publication figures.
+# two-tier tripartite QC, ICTV demarcation, ML phylogenetics and figures.
 
 # Irish 2026 complete tripartite query genomes (Waterford & Kildare, Ireland)
 samples:
-  - sample_id: "NF1180"
-    display_name: "NF1180 (Ireland, 2026)"
+  - sample_id: "Farm_1"
+    display_name: "Farm_1 (Ireland, 2026)"
     host: "Bos taurus"
     country: "Ireland"
     region: "Waterford / Kildare"
     year: "2026"
-    fasta: "data/NF1180.fasta"
-    segment_headers: {L: "NF1180_L", M: "NF1180_M", S: "NF1180_S"}
-  - sample_id: "SB2"
-    display_name: "SB2 (Ireland, 2026)"
+    fasta: "data/Farm_1.fasta"
+    segment_headers: {L: "Farm_1_L", M: "Farm_1_M", S: "Farm_1_S"}
+  - sample_id: "Farm_2A"
+    display_name: "Farm_2A (Ireland, 2026)"
     host: "Bos taurus"
     country: "Ireland"
     region: "Waterford / Kildare"
     year: "2026"
-    fasta: "data/SB2.fasta"
-    segment_headers: {L: "SB2_L", M: "SB2_M", S: "SB2_S"}
-  - sample_id: "SB3"
-    display_name: "SB3 (Ireland, 2026)"
+    fasta: "data/Farm_2A.fasta"
+    segment_headers: {L: "Farm_2A_L", M: "Farm_2A_M", S: "Farm_2A_S"}
+  - sample_id: "Farm_2B"
+    display_name: "Farm_2B (Ireland, 2026)"
     host: "Bos taurus"
     country: "Ireland"
     region: "Waterford / Kildare"
     year: "2026"
-    fasta: "data/SB3.fasta"
-    segment_headers: {L: "SB3_L", M: "SB3_M", S: "SB3_S"}
+    fasta: "data/Farm_2B.fasta"
+    segment_headers: {L: "Farm_2B_L", M: "Farm_2B_M", S: "Farm_2B_S"}
 
 # Representative EU-2026 isolates included in Tier 1 (broad Simbu species tree)
 # so the deep Simbu phylogeny stays uncluttered while Tier 2 includes all 28 EU-2026 genomes.

@@ -1,12 +1,11 @@
 #!/usr/bin/env Rscript
 # =============================================================================
-# Step 5: Publication-Ready ggtree Phylogenies (PNG 300 dpi + vector EPS)
-#         with Country, Host, and Mean % Identity to Irish Isolates side heatmaps
-#         styled with the ggsci Atlassian Design System colour palette.
+# Step 5: ggtree phylogenies (PNG 300 dpi + vector EPS) with Country, Host
+#         and Mean % Identity to Irish isolates side heatmaps.
 #
 #   Figure 1: Tier 1 Broad Simbu / ICTV Species Placement (L, M, S AA ML trees)
 #   Figure 2: Tier 2 High-Resolution 2026 European Outbreak Phylogeny
-#             (Panel A: Concatenated L+M+S NT ML tree, all 31 EU-2026 + Ireland;
+#             (Panel A: Concatenated L+M+S NT ML tree, all EU-2026 + Ireland;
 #              Panel B: SHAV-EU2 fine-scale zoom with SNP/support detail)
 # =============================================================================
 
@@ -44,7 +43,17 @@ TIER1_OUTGROUP <- iso_meta %>%
   head(1)
 if (length(TIER1_OUTGROUP) == 0) TIER1_OUTGROUP <- "BUNV_UG_RefSeq"
 
-TIER2_OUTGROUP <- "SHAV_NG_IbAn5550"
+TIER2_OUTGROUP <- iso_meta %>%
+  filter(clade_group == "Shamonda (Historical)", grepl("RefSeq", isolate, fixed = TRUE)) %>%
+  pull(isolate_key) %>%
+  head(1)
+if (length(TIER2_OUTGROUP) == 0) {
+  TIER2_OUTGROUP <- iso_meta %>%
+    filter(clade_group == "Shamonda (Historical)") %>%
+    pull(isolate_key) %>%
+    head(1)
+}
+if (length(TIER2_OUTGROUP) == 0) TIER2_OUTGROUP <- "SHAV_NG_IbAn5550"
 
 # =============================================================================
 # Colour Schemes (Clade, Country, Host, and Sequential Forest Green % ID)
@@ -144,6 +153,13 @@ mean_id_to_ireland <- function(seg_name) {
       mean_aa_id = mean(aa_identity_pct, na.rm = TRUE),
       .groups = "drop"
     )
+  missing_ie <- setdiff(QUERY_IDS, ie_means$isolate_key)
+  if (length(missing_ie) > 0) {
+    ie_means <- bind_rows(
+      ie_means,
+      tibble(isolate_key = missing_ie, mean_nt_id = 100.0, mean_aa_id = 100.0)
+    )
+  }
   bind_rows(
     ref_means %>% filter(!(isolate_key %in% QUERY_IDS)),
     ie_means
@@ -151,7 +167,7 @@ mean_id_to_ireland <- function(seg_name) {
 }
 
 mean_lms_id_to_ireland <- function() {
-  eu2_snps %>%
+  res <- eu2_snps %>%
     filter(taxon_a %in% QUERY_IDS, taxon_a != taxon_b) %>%
     group_by(isolate_key = taxon_b) %>%
     summarise(
@@ -159,6 +175,14 @@ mean_lms_id_to_ireland <- function() {
       mean_lms_snps  = mean(snps_LMS, na.rm = TRUE),
       .groups = "drop"
     )
+  missing_q <- setdiff(QUERY_IDS, res$isolate_key)
+  if (length(missing_q) > 0) {
+    res <- bind_rows(
+      res,
+      tibble(isolate_key = missing_q, mean_lms_nt_id = 100.0, mean_lms_snps = 0.0)
+    )
+  }
+  res
 }
 
 save_png_eps <- function(plot_obj, stem, width, height) {

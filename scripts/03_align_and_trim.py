@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Step 3: Two-tier MAFFT alignments, trimming, LMS supermatrix, ICTV demarcation,
-EU-2026 pairwise SNP matrix, and Irish non-synonymous amino acid substitution audit."""
+EU-2026 pairwise SNP matrix and Irish non-synonymous amino acid substitutions."""
 from __future__ import annotations
 
 import argparse
@@ -40,28 +40,13 @@ def run_mafft(
 
 def run_trimal(in_aln: Path, out_trimmed: Path, strategy: str = "-automated1") -> None:
     trimal_bin = shutil.which("trimal")
-    if trimal_bin:
-        strat_args = shlex.split(strategy) if strategy else ["-automated1"]
-        subprocess.run(
-            [trimal_bin, *strat_args, "-in", str(in_aln), "-out", str(out_trimmed)],
-            check=True,
-        )
-        return
-    import pytrimal
-
-    method = strategy.lstrip("-") if strategy else "automated1"
-    recs = utils.read_fasta(in_aln)
-    aln_obj = pytrimal.Alignment([r[0].encode("utf-8") for r in recs], [r[1] for r in recs])
-    trimmed = pytrimal.AutomaticTrimmer(method).trim(aln_obj)
-    utils.write_records_fasta(
-        out_trimmed,
-        [(n.decode("utf-8"), s) for n, s in zip(trimmed.names, trimmed.sequences, strict=True)],
+    if not trimal_bin:
+        raise FileNotFoundError("trimAl ('trimal') not found on PATH.")
+    strat_args = shlex.split(strategy) if strategy else ["-automated1"]
+    subprocess.run(
+        [trimal_bin, *strat_args, "-in", str(in_aln), "-out", str(out_trimmed)],
+        check=True,
     )
-
-
-def light_gap_filter(in_aln: Path, out_aln: Path, max_gap_frac: float = 0.10) -> int:
-    """For high-resolution Tier 2 EU-2026 NT alignments: keep columns with <=max_gap_frac gaps."""
-    return utils.light_gap_filter(in_aln, out_aln, max_gap_frac=max_gap_frac)
 
 
 def main() -> int:
@@ -152,7 +137,7 @@ def main() -> int:
             valid_ie = {c for c in ie_states.values() if c not in "-X*"}
             if not valid_ie:
                 continue
-            if any(c != eu2_cons for c in valid_ie) or len(valid_ie) > 1:
+            if any(c != eu2_cons for c in valid_ie):
                 eu2_alt_count = sum(1 for c in eu2_chars if c != eu2_cons)
                 diff_ies = [
                     q for q in query_ids if ie_states[q] not in "-X*" and ie_states[q] != eu2_cons
@@ -161,10 +146,8 @@ def main() -> int:
                     category = f"Shared by all {len(query_ids)} Irish isolates"
                 elif len(diff_ies) >= 2:
                     category = f"Shared by {'+'.join(diff_ies)}"
-                elif len(diff_ies) == 1:
-                    category = f"Unique to {diff_ies[0]}"
                 else:
-                    category = "Polymorphic"
+                    category = f"Unique to {diff_ies[0]}"
                 row: dict[str, object] = {
                     "segment": seg,
                     "aa_pos_ref": ref_pos,
@@ -245,7 +228,7 @@ def main() -> int:
         run_mafft(
             d / "combined.cds.nt.fasta", d / "aln.nt.fasta", "nt", args.threads, mafft_strategy
         )
-        kept_len = light_gap_filter(
+        kept_len = utils.light_gap_filter(
             d / "aln.nt.fasta", d / "aln.trimmed.nt.fasta", max_gap_frac=max_gap_frac
         )
         recs = utils.read_fasta(d / "aln.trimmed.nt.fasta")

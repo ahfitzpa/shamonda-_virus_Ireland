@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Step 6: Publication Figure 3 (PNG 300 dpi + vector EPS):
-  Panel A: European 2026 Phylogeographic Map highlighting Ireland (Waterford & Kildare; n=3)
+"""Step 6: Figure 3 (PNG 300 dpi + vector EPS):
+  Panel A: European 2026 phylogeographic map highlighting Ireland (Waterford and Kildare)
            alongside SHAV-EU2 (DE-N/W, NL, BE) and SHAV-EU1 (DE-S, FR, CH, IT) detections.
-  Panel B: All-vs-all L+M+S pairwise SNP distance heatmap across Ireland (NF1180, SB3, SB2)
+  Panel B: All-vs-all L+M+S pairwise SNP distance heatmap across Irish query isolates
            and all 14 SHAV-EU2 isolates.
   Panel C: Non-synonymous amino acid substitutions distinguishing the Irish isolates from
            the SHAV-EU2 consensus and from each other.
@@ -205,7 +205,12 @@ def plot_fig3(workdir: Path) -> None:
 
     eu1_rows = iso_meta[iso_meta["clade_group"] == "SHAV-EU1 (Europe 2026)"]
     n_eu1_human = int((eu1_rows["host_group"] == "Human").sum())
-    n_eu1_buffalo = int((eu1_rows["country"] == "Italy").sum())
+    if "host_raw" in eu1_rows.columns:
+        n_eu1_buffalo = int(
+            eu1_rows["host_raw"].fillna("").str.lower().str.contains("bubalus|buffalo").sum()
+        )
+    else:
+        n_eu1_buffalo = int((eu1_rows["country"] == "Italy").sum())
     n_eu1_cattle = max(0, len(eu1_rows) - n_eu1_human - n_eu1_buffalo)
     legend_handles = [
         Line2D([0], [0], marker="D", color="w", markerfacecolor="#DE350B", markeredgecolor="#111111", markersize=8.5, label=f"Ireland 2026 (Waterford & Kildare, n={len(query_ids)})"),
@@ -233,7 +238,11 @@ def plot_fig3(workdir: Path) -> None:
     ax_mat = fig.add_subplot(gs[0, 1])
     eu2_taxa = query_ids + eu2_ref_ids
     sub_snp = snp_df[snp_df["taxon_a"].isin(eu2_taxa) & snp_df["taxon_b"].isin(eu2_taxa)]
-    mat = sub_snp.pivot(index="taxon_a", columns="taxon_b", values="snps_LMS").loc[eu2_taxa, eu2_taxa].values.astype(float)
+    mat = (
+        sub_snp.pivot(index="taxon_a", columns="taxon_b", values="snps_LMS")
+        .reindex(index=eu2_taxa, columns=eu2_taxa)
+        .values.astype(float)
+    )
     labels = [short_name(t, meta_dict[t]) for t in eu2_taxa]
 
     vmax = max(1.0, float(np.nanmax(mat))) if np.isfinite(mat).any() else 1.0

@@ -191,6 +191,36 @@ def test_fetch_genbank_cached_rejects_truncated_and_writes_atomically(tmp_path: 
         assert list(tmp_path.glob("*.tmp")) == []
 
 
+def test_read_fasta_strips_whitespace_and_rejects_pre_header_data(tmp_path: Path) -> None:
+    spaced = tmp_path / "spaced.fa"
+    spaced.write_text(">seq1\nac gt\nTG CA\n", encoding="utf-8")
+    assert utils.read_fasta(spaced) == [("seq1", "ACGTTGCA")]
+
+    bad = tmp_path / "bad.fa"
+    bad.write_text("STRAY_LINE\n>seq1\nACGT\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Sequence data encountered before header"):
+        utils.read_fasta(bad)
+
+
+def test_restore_aligned_iupac_preserves_ambiguities() -> None:
+    restored = utils.restore_aligned_iupac("AA-NTNG-C", "AARTYGC")
+    assert restored == "AA-RTYG-C"
+
+    with pytest.raises(ValueError, match="more bases"):
+        utils.restore_aligned_iupac("ACGT", "ACG")
+
+    with pytest.raises(ValueError, match="unaligned trailing bases"):
+        utils.restore_aligned_iupac("ACG", "ACGT")
+
+
+def test_light_gap_filter_rejects_zero_retained_columns(tmp_path: Path) -> None:
+    in_fa = tmp_path / "all_gapped.fa"
+    out_fa = tmp_path / "trimmed.fa"
+    utils.write_records_fasta(in_fa, [("t1", "-A"), ("t2", "A-")])
+    with pytest.raises(ValueError, match="No alignment columns retained"):
+        utils.light_gap_filter(in_fa, out_fa, max_gap_frac=0.10)
+
+
 def test_write_tsv_and_metadata_helpers(tmp_path: Path) -> None:
     out = tmp_path / "empty_with_hdr.tsv"
     utils.write_tsv(out, [], fieldnames=["a", "b"])
@@ -199,7 +229,7 @@ def test_write_tsv_and_metadata_helpers(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Cannot write empty TSV"):
         utils.write_tsv(tmp_path / "bad.tsv", [])
 
-    assert utils.safe_id(" NF1180 / Ireland ") == "NF1180_Ireland"
+    assert utils.safe_id(" Farm 1 / Ireland ") == "Farm_1_Ireland"
     assert utils.categorize_host("Bos taurus") == "Bovine / Buffalo"
     assert utils.categorize_host("Bubalus bubalis") == "Bovine / Buffalo"
     assert utils.categorize_host("Homo sapiens") == "Human"
@@ -227,6 +257,10 @@ def test_repo_has_no_orphaned_scripts() -> None:
 
 def test_config_and_geojson_integrity() -> None:
     cfg_txt = (REPO_ROOT / "configs" / "shamonda_phylo.yaml").read_text(encoding="utf-8")
+    readme_txt = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    snakefile_txt = (REPO_ROOT / "Snakefile").read_text(encoding="utf-8")
+
+    sample_ids = re.findall(r'sample_id:\s*"([^"]+)"', cfg_txt)
     ikeys = re.findall(r'isolate_key:\s*"([^"]+)"', cfg_txt)
     accs = re.findall(r'accessions:\s*\{L:\s*"([^"]+)",\s*M:\s*"([^"]+)",\s*S:\s*"([^"]+)"\}', cfg_txt)
     flat_accs = [a for tup in accs for a in tup]
@@ -234,6 +268,12 @@ def test_config_and_geojson_integrity() -> None:
     assert reps_match is not None
     reps = set(re.findall(r'"([^"]+)"', reps_match.group(1)))
 
+    assert len(sample_ids) == 3
+    for sid in sample_ids:
+        assert sid in readme_txt, f"Sample ID {sid!r} missing from README.md"
+        assert f"{sid}.fasta" in readme_txt, f"FASTA filename {sid}.fasta missing from README.md"
+
+    assert "workflow.configfiles[-1]" in snakefile_txt
     assert len(ikeys) == 43
     assert len(set(ikeys)) == len(ikeys)
     assert len(flat_accs) == 129
@@ -247,8 +287,19 @@ def test_config_and_geojson_integrity() -> None:
     assert required_countries.issubset(geo_names)
 
 
-def test_launchers_have_no_hardcoded_personal_paths_or_email() -> None:
-    for script_name in ("submit_sonic.sh", "run_local.sh"):
-        txt = (REPO_ROOT / script_name).read_text(encoding="utf-8")
-        assert "/scratch/${USER}" not in txt
-        assert "user@" not in txt
+def test_repo_has_no_hardcoded_personal_paths_or_email() -> None:
+    personal_path_re = re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+/|/scratch/(?!\$\{?USER\}?)[A-Za-z0-9._-]+")
+    active_mail_re = re.compile(r"(?m)^#SBATCH\s+--mail-user=")
+    checked_paths = [
+        REPO_ROOT / "submit_sonic.sh",
+        REPO_ROOT / "run_local.sh",
+        REPO_ROOT / "Snakefile",
+        REPO_ROOT / "README.md",
+        *sorted((REPO_ROOT / "scripts").glob("*.py")),
+        *sorted((REPO_ROOT / "scripts").glob("*.R")),
+        *sorted((REPO_ROOT / "tests").glob("*.py")),
+    ]
+    for path in checked_paths:
+        txt = path.read_text(encoding="utf-8")
+        assert not personal_path_re.search(txt), f"Hardcoded personal path found in {path.name}"
+        assert not active_mail_re.search(txt), f"Uncommented SLURM --mail-user found in {path.name}"
